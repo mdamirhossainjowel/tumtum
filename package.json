@@ -1,0 +1,16 @@
+{
+  "name": "strangerconnect",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "tsx scripts/build.ts",
+    "migrate": "tsx --env-file-if-exists=.env scripts/migrate.ts",
+    "create-admin": "tsx --env-file-if-exists=.env scripts/create-admin.ts",
+    "start": "tsx --env-file-if-exists=.env server/index.ts",
+    "test": "tsx --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": { "react": "^19.2.0", "react-dom": "^19.2.0", "ws": "^8.21.0", "esbuild": "~0.28.0", "tailwindcss": "^4.3.0", "tsx": "^4.23.0" },
+  "devDependencies": { "typescript": "^6.0.0", "@types/node": "^22", "@types/react": "^19", "@types/react-dom": "^19", "@types/ws": "^8" }
+}

@@ -1,0 +1,56 @@
+import type { ReactNode } from "react";
+import { useT } from "./i18n.ts";
+import { InstallButton } from "./install.tsx";
+
+export const LEGAL_LINKS: [string, string][] = [["/privacy-policy", "Privacy Policy"], ["/terms", "Terms of Service"], ["/community-guidelines", "Community Guidelines"], ["/age-safety", "Age & Safety"], ["/cookie-policy", "Cookie Policy"], ["/copyright-policy", "Copyright Policy"], ["/contact", "Contact"]];
+export function LegalLinks() {
+  const t = useT();
+  return <footer className="border-t border-line px-4 py-6 text-center text-xs text-muted">{LEGAL_LINKS.map(([h, l]) => <a key={h} href={h} className="mx-2 inline-block py-1 underline">{t(l)}</a>)}</footer>;
+}
+
+export const Logo = () => (
+  <a href="/" className="flex shrink-0 items-center gap-2 text-lg font-bold tracking-tight">
+    <img src="/assets/tumtum-mark.png" alt="" width={36} height={36} className="h-9 w-9 rounded-xl" />
+    <span className="max-[359px]:hidden">TumTum</span>
+  </a>
+);
+
+export function Avatar({ seed, size = 40 }: { seed: string; size?: number }) {
+  const n = parseInt(seed.slice(0, 8) || "0", 16);
+  const hue = n % 360;
+  return (
+    <svg width={size} height={size} viewBox="0 0 40 40" aria-hidden className="shrink-0 rounded-full">
+      <rect width="40" height="40" fill={`hsl(${hue} 65% 55%)`} />
+      <circle cx={10 + (n % 20)} cy={8 + ((n >> 5) % 10)} r={14} fill={`hsl(${(hue + 60) % 360} 70% 70%)`} opacity=".7" />
+      <circle cx="15" cy="21" r="2.5" fill="#15132b" /><circle cx="26" cy="21" r="2.5" fill="#15132b" />
+      <path d={n & 1 ? "M15 28q5 5 11 0" : "M16 29h9"} stroke="#15132b" strokeWidth="2.2" fill="none" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export function Layout({ children, online, compact }: { children: ReactNode; online?: number; compact?: boolean }) {
+  const t = useT();
+  return (
+    <div className={compact ? "flex h-dvh flex-col overflow-hidden" : "flex min-h-dvh flex-col"}>
+      <a href="#main" className="sr-only focus:not-sr-only focus:p-2">{t("Skip to content")}</a>
+      <header className="border-b border-line">
+        <div className="mx-auto flex w-full max-w-5xl items-center gap-x-6 px-3 py-2 sm:px-4 sm:py-3">
+          <Logo />
+          <nav className="hidden gap-5 text-sm text-muted sm:flex">
+            <a href="/" className="hover:text-ink">{t("Home")}</a>
+            <a href="/#how" className="hover:text-ink">{t("How It Works")}</a>
+            <a href="/community-guidelines" className="hover:text-ink">{t("Safety")}</a>
+          </nav>
+          <div className="ml-auto flex min-w-0 items-center gap-2 text-sm text-muted sm:gap-3">
+            {online !== undefined && (
+              <span className="flex items-center gap-1.5 whitespace-nowrap" role="status"><span className="h-2 w-2 rounded-full bg-emerald-500" />{online}<span className="hidden sm:inline"> {t("online")}</span></span>
+            )}
+            <InstallButton />
+          </div>
+        </div>
+      </header>
+      <main id="main" className="flex min-h-0 flex-1 flex-col">{children}</main>
+      {!compact && <LegalLinks />}
+    </div>
+  );
+}
