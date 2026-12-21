@@ -175,6 +175,8 @@ function Lobby({ me, prefs, update, topics, ready, notice, onStart, onCreate, on
 const MOOD_LABEL: Record<string, string> = { chat: "Just chat", lonely: "Feeling lonely", advice: "Looking for advice", fun: "Want to have fun" };
 const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
+const EMOJIS = ["😀","😃","😄","😁","😆","😅","😂","🤣","🙂","😉","😊","😇","🥰","😍","🤩","😘","😋","😜","🤪","😎","🤓","🥳","🤗","🤔","😐","😶","🙄","😏","😴","😢","😭","😤","😡","🥺","😱","😳","🤯","🤝","👋","👍","👎","👏","🙌","🙏","💪","✌️","🤞","👌","❤️","🧡","💛","💚","💙","💜","🖤","💔","🔥","✨","🎉","🎶","☕","🍕","🍔","🌧️","☀️","🌙","⭐","🎮","⚽","📚","💻","✈️","🌍","🐶","🐱","😺","💬","💡","❓","✅"];
+
 function Bubble({ m, onCorrect, preferOriginal, onReact }: { m: Msg; onCorrect?: (m: Msg) => void; preferOriginal?: boolean; onReact?: (m: Msg, emoji: string) => void }) {
   const t = useT();
   const text = m.text;
@@ -212,6 +214,23 @@ function Room({ chat, prefs, update, me, helpLines }: { chat: ReturnType<typeof 
   }, [chat.timeUp, chat.endsAt]);
   const t = useT();
   const bottom = useRef<HTMLDivElement>(null);
+  const [picker, setPicker] = useState(false);
+  const ta = useRef<HTMLTextAreaElement>(null);
+  const pickerBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!picker) return;
+    const down = (e: MouseEvent) => { if (!pickerBox.current?.contains(e.target as Node)) setPicker(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") setPicker(false); };
+    document.addEventListener("mousedown", down); document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("mousedown", down); document.removeEventListener("keydown", key); };
+  }, [picker]);
+  function addEmoji(emoji: string) {
+    const el = ta.current; const a = el?.selectionStart ?? text.length; const b = el?.selectionEnd ?? text.length;
+    const next = text.slice(0, a) + emoji + text.slice(b);
+    if (next.length > 1000) return;
+    type(next);
+    setTimeout(() => { el?.focus(); el?.setSelectionRange(a + emoji.length, a + emoji.length); }, 0);
+  }
   const typingSince = useRef(0);
   const idle = useRef<ReturnType<typeof setTimeout>>(undefined);
   const active = chat.status === "chatting";
@@ -293,10 +312,16 @@ function Room({ chat, prefs, update, me, helpLines }: { chat: ReturnType<typeof 
         <div ref={bottom} />
       </div>
 
-      <form onSubmit={submit} className="flex gap-2">
-        <button type="button" className="btn-ghost !px-3" disabled={!active} title={t("Ask a question")} aria-label={t("Ask a question")} onClick={() => chat.send({ type: "icebreaker" })}>💡</button>
-        <textarea className="field resize-none" rows={1} maxLength={1000} value={text} disabled={!active} aria-label={t("Message")}
-          placeholder={active ? t("Type a message") : ""} onChange={(e) => type(e.target.value)}
+      <form onSubmit={submit} className="relative flex gap-2">
+        <div ref={pickerBox} className="contents">
+          <button type="button" className="btn-ghost !px-2.5 sm:!px-3" disabled={!active} title={t("Emoji")} aria-label={t("Emoji")} aria-expanded={picker} onClick={() => setPicker((v) => !v)}>😊</button>
+          {picker && active && <div role="dialog" aria-label={t("Emoji")} className="card absolute bottom-full left-0 z-20 mb-2 grid max-h-60 w-72 max-w-full grid-cols-8 gap-1 overflow-y-auto p-2">
+            {EMOJIS.map((em) => <button type="button" key={em} className="rounded p-1 text-2xl leading-none hover:bg-line" onClick={() => addEmoji(em)} aria-label={em}>{em}</button>)}
+          </div>}
+        </div>
+        <button type="button" className="btn-ghost !px-2.5 sm:!px-3" disabled={!active} title={t("Ask a question")} aria-label={t("Ask a question")} onClick={() => chat.send({ type: "icebreaker" })}>💡</button>
+        <textarea ref={ta} className="field resize-none" rows={1} maxLength={1000} value={text} disabled={!active} aria-label={t("Message")}
+          placeholder={active ? t("Message…") : ""} onChange={(e) => type(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) submit(e); }} />
         <button className="btn-primary" disabled={!active || !text.trim()}>{t("Send")}</button>
       </form>
