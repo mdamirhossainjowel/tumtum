@@ -21,6 +21,19 @@ interface Session { id: string; nickname: string; avatar_seed: string; ip_hash: 
 const DIST = path.resolve(import.meta.dirname, "../dist");
 const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".txt": "text/plain", ".webmanifest": "application/manifest+json", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".xml": "application/xml" };
 
+// Same-origin check: the Origin header must equal APP_ORIGIN, or the address the request was sent to
+// (browsers set Origin themselves, and a cross-site page cannot make it equal this site's own host).
+export function sameOrigin(req: http.IncomingMessage): boolean {
+  const origin = req.headers.origin;
+  if (!origin) return false;
+  if (origin === config.origin) return true;
+  const host = String(req.headers["x-forwarded-host"] ?? req.headers.host ?? "").split(",")[0].trim();
+  const proto = String(req.headers["x-forwarded-proto"] ?? "").split(",")[0].trim() || (config.production ? "https" : "http");
+  if (host && origin === `${proto}://${host}`) return true;
+  console.error(`bad origin: got "${origin}", APP_ORIGIN is "${config.origin}", host "${host}"`);
+  return false;
+}
+
 export async function createApp() {
   if (config.ipSecret.length < 16) throw new Error("IP_HASH_SECRET must be at least 16 characters");
   const db = new Db(config.databaseUrl);
@@ -500,7 +513,7 @@ export async function createApp() {
 
   async function route(req: http.IncomingMessage, res: http.ServerResponse) {
     const url = new URL(req.url ?? "/", "http://x");
-    if (req.method !== "GET" && req.method !== "HEAD" && req.headers.origin !== config.origin) throw new HttpError(403, "Bad origin");
+    if (req.method !== "GET" && req.method !== "HEAD" && !sameOrigin(req)) throw new HttpError(403, "Bad origin");
 
     if (url.pathname === "/api/config") return send(res, 200, { topics: settings.topics, online: await online(), helpLines: settings.helpLines, policyVersion: POLICY_VERSION });
     if (url.pathname === "/api/health") {
@@ -617,7 +630,7 @@ export async function createApp() {
   server.on("upgrade", async (req, socket, head) => {
     socket.on("error", () => {});
     try {
-      const me = req.url === "/ws" && req.headers.origin === config.origin ? await sessionFrom(req) : null;
+      const me = req.url === "/ws" && sameOrigin(req) ? await sessionFrom(req) : null;
       if (!me) return void socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
       wss.handleUpgrade(req, socket, head, (ws) => connection(ws, me).catch(console.error));
     } catch (e) { console.error(e); socket.destroy(); }

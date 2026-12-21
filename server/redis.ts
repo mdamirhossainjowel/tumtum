@@ -21,7 +21,7 @@ export class Redis {
     this.sock = sock;
     this.buf = Buffer.alloc(0);
     sock.on("data", (d: Buffer) => this.read(d));
-    sock.on("error", () => {});
+    sock.on("error", (e) => console.error(`redis ${u.protocol}//${u.hostname}:${opts.port}:`, e.message));
     sock.on("close", () => {
       this.sock = undefined;
       this.pending.splice(0).forEach((p) => p.reject(new Error("redis connection lost")));
