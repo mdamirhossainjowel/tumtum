@@ -76,3 +76,5 @@ Waiting users are retried every second. The oldest 500 queue entries are conside
 - The interface is English only (`web/i18n.ts` is a no-op kept for the `useT()` API). There is no language selection; only an optional country preference. Every user is "Tum Tum Tedao" unless they type a pseudonym in the lobby; it is kept only in page memory and in the short-lived matching preferences, never in localStorage or the session row.
 - Privacy policy and terms are drafts that need legal review. No third-party security review or load test.
 - Monetisation: nothing built; no ads or payments.
+
+- Optional "Show my city and country to my chat partner" (`prefs.showPlace`): the server builds "City, Country" from the connection headers (`x-vercel-ip-city`/`x-vercel-ip-country`, or Cloudflare `cf-ipcity`/`cf-ipcountry`), keeps it only in the temporary match prefs (`mm:p:<id>`, max 2 h) and deletes it when the chat ends. Never written to the database. Without those headers (e.g. local dev) nothing is shown.

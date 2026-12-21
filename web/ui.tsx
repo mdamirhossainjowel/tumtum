@@ -5,7 +5,7 @@ import { InstallButton } from "./install.tsx";
 export const LEGAL_LINKS: [string, string][] = [["/privacy-policy", "Privacy Policy"], ["/terms", "Terms of Service"], ["/community-guidelines", "Community Guidelines"], ["/age-safety", "Age & Safety"], ["/cookie-policy", "Cookie Policy"], ["/copyright-policy", "Copyright Policy"], ["/contact", "Contact"]];
 export function LegalLinks() {
   const t = useT();
-  return <footer className="border-t border-line px-4 py-6 text-center text-xs text-muted">{LEGAL_LINKS.map(([h, l]) => <a key={h} href={h} className="mx-2 inline-block py-1 underline">{t(l)}</a>)}</footer>;
+  return <footer className="border-t border-line px-4 py-6 text-center text-xs text-muted"><p className="mb-2">{t("Made just for fun. Free, no ads, not a business. We do not store your chats.")}</p>{LEGAL_LINKS.map(([h, l]) => <a key={h} href={h} className="mx-2 inline-block py-1 underline">{t(l)}</a>)}</footer>;
 }
 
 export const Logo = () => (

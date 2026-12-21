@@ -238,6 +238,8 @@ export const DEFAULT_NAME = "Tum Tum Tedao";
 export interface FriendInfo { code: string; name: string; online: boolean; since: number }
 
 export interface Prefs {
+  showPlace?: boolean;       // opt in: show "City, Country" to my chat partner (never saved)
+  place?: string;            // set by the server only, from the connection; deleted when the chat ends
   nickname?: string;         // optional pseudonym; lives only in memory for this search and chat, never saved
   language: string;          // language I read and write
   partnerLanguage: string;   // "" = any
@@ -252,7 +254,7 @@ export interface Prefs {
   lat?: number;              // coarse position, only sent while searching
   lon?: number;
 }
-export interface Peer { nickname: string; avatarSeed: string; language: string; learning: string; mood: string }
+export interface Peer { place?: string; nickname: string; avatarSeed: string; language: string; learning: string; mood: string }
 
 export type ClientEvent =
   | { type: "find"; prefs: Prefs }     // also used for Skip / Next

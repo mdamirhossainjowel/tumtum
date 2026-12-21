@@ -12,6 +12,7 @@ const STEPS = [
   ["Talk, skip or leave", "Chat for as long as you like. Move to the next stranger or end the chat at any time."],
 ];
 const FAQ = [
+  ["Is TumTum a business?", "No. It is made just for fun: free, with no ads, no payments and no selling of data. We do not store your chat messages or build a profile of you. A small amount of temporary technical data is kept only to keep people safe; the Privacy Policy explains it."],
   ["Do I need an account?", "No. You get a temporary avatar that expires after 24 hours. You appear as Tum Tum Tedao, or as a pseudonym you type that is forgotten when you refresh."],
   ["Who can use it?", "Adults aged 18 and over only."],
   ["Are chats saved?", "Messages are passed to your partner and not stored in our database, and no copy is kept for later. A report only includes messages if the reporter picks them and confirms."],

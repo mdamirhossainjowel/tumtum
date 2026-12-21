@@ -30,16 +30,16 @@ after(async () => { await app?.close(); db?.close(); redis?.close(); });
 const post = (path: string, body: unknown, headers: Record<string, string> = {}, method = "POST") =>
   fetch(ORIGIN + path, { method, headers: { "content-type": "application/json", origin: ORIGIN, ...headers }, body: JSON.stringify(body) });
 
-async function user(nickname: string) {
+async function user(nickname: string, extra: Record<string, string> = {}) {
   const res = await post("/api/session", { adult: true, policy: POLICY_VERSION, nickname });
   assert.equal(res.status, 200);
   const cookie = res.headers.get("set-cookie")!.split(";")[0];
-  const c = await connect(cookie);
+  const c = await connect(cookie, extra);
   (c as any).nick = nickname;
   return c;
 }
-async function connect(cookie: string) {
-  const ws = new WebSocket(`ws://localhost:${PORT}/ws`, { headers: { cookie, origin: ORIGIN } });
+async function connect(cookie: string, extra: Record<string, string> = {}) {
+  const ws = new WebSocket(`ws://localhost:${PORT}/ws`, { headers: { cookie, origin: ORIGIN, ...extra } });
   const inbox: ServerEvent[] = [];
   ws.on("message", (d) => inbox.push(JSON.parse(d.toString())));
   async function next<T extends ServerEvent["type"]>(type: T, ms = 5000) {
@@ -471,5 +471,24 @@ test("default name Tum Tum Tedao, optional pseudonym, flagged name falls back", 
   const mc = await c.next("matched"); const md = await d.next("matched");
   assert.equal(md.peer.nickname, "Rafi");
   assert.equal(mc.peer.nickname, "Tum Tum Tedao");
+  await close(c, d);
+});
+
+test("city and country are shown only when opted in, and are removed after the chat", async () => {
+  for (const k of (await redis.cmd<string[]>("KEYS", "*session:*")) ?? []) await redis.cmd("DEL", k); // this run has created many sessions already
+  const geo = { "x-vercel-ip-city": "Dhaka", "x-vercel-ip-country": "BD" };
+  const a = await user("", geo); const b = await user("");
+  find(a, { showPlace: true }); find(b);
+  const ma = await a.next("matched"); const mb = await b.next("matched");
+  assert.equal(mb.peer.place, "Dhaka, Bangladesh");
+  assert.equal(ma.peer.place, undefined);
+  a.send({ type: "leave" }); await a.next("ended"); await b.next("ended");
+  const kept = await redis.cmd<string | null>("GET", `mm:p:${(a as any).id ?? ""}`);
+  assert.ok(!kept || !kept.includes("Dhaka"));
+  await close(a, b);
+  const c = await user("", geo); const d = await user("");
+  find(c); find(d); // c did not opt in
+  const mc = await c.next("matched"); const md = await d.next("matched");
+  assert.equal(md.peer.place, undefined); void mc;
   await close(c, d);
 });

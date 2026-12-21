@@ -40,6 +40,10 @@ export function ChatPage() {
   const inLobby = !me || chat.status === "idle";
   return (
     <Layout online={chat.online ?? info?.online} compact={!inLobby && !suspended}>
+      {chat.invite && <div className="card mb-3 flex flex-wrap items-center gap-2 text-sm" role="alert">
+        <span className="flex-1">{chat.invite.name} {t("invites you to chat")}</span>
+        <button className="btn-primary !px-3 !py-1" onClick={() => { chat.send({ type: "friend_reply", code: chat.invite!.code, accept: true, prefs }); chat.clearInvite(); }}>{t("Accept")}</button>
+        <button className="btn-ghost !px-3 !py-1" onClick={() => { chat.send({ type: "friend_reply", code: chat.invite!.code, accept: false }); chat.clearInvite(); }}>{t("Decline")}</button></div>}
       {suspended || chat.notice === "Your session has been suspended." ? <Appeal /> : inLobby ? (
         <Lobby me={me} prefs={prefs} update={update} topics={topics}
           ready={!me || chat.connected} notice={chat.notice}
@@ -135,6 +139,8 @@ function Lobby({ me, prefs, update, topics, ready, notice, onStart, onCreate, on
           {MOODS.map((m) => <button type="button" key={m} aria-pressed={prefs.mood === m} className={prefs.mood === m ? "btn-primary" : "btn-ghost"} onClick={() => update({ mood: m })}>{t(MOOD_LABEL[m])}</button>)}
         </div>
       </fieldset>
+      <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={prefs.showPlace === true} onChange={(e) => update({ showPlace: e.target.checked })} />
+        <span><b>{t("Show my city and country to my chat partner")}</b><br /><span className="text-muted">{t("Only the city and country, guessed from your internet connection (it can be wrong). Nothing else is shown. It is not saved and is deleted when the chat ends.")}</span></span></label>
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={prefs.timed} onChange={(e) => update({ timed: e.target.checked })} />
         <span><b>{t("5-minute speed chat")}</b><br /><span className="text-muted">{t("Only matches with others who choose this. When time is up, you both decide whether to continue.")}</span></span></label>
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={prefs.nearby} onChange={(e) => update({ nearby: e.target.checked })} />
@@ -232,6 +238,7 @@ function Room({ chat, prefs, update, me, helpLines }: { chat: ReturnType<typeof 
           <p className="truncate text-xs text-muted" role="status">
             {t(!chat.connected ? "Reconnecting…" : chat.peerAway ? "Stranger is reconnecting…" : active ? "Connected" : searching ? "In the queue" : "Chat ended")}
             {active && chat.peer && ` · ${chat.shared.map(t).join(", ") || t("General")}`}
+            {(active || chat.status === "ended") && chat.peer?.place && ` · 📍 ${chat.peer.place}`}
             {active && chat.peer?.mood && ` · ${t(MOOD_LABEL[chat.peer.mood] ?? "")}`}
             {active && left > 0 && !chat.timeUp && ` · ⏱ ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`}
           </p>
@@ -262,10 +269,6 @@ function Room({ chat, prefs, update, me, helpLines }: { chat: ReturnType<typeof 
         <button className="btn-primary !px-3 !py-1" onClick={() => { chat.send({ type: "friend_add" }); chat.clearFriendAsk(); }}>{t("Add friend")}</button>
         <button className="btn-ghost !px-3 !py-1" onClick={() => chat.clearFriendAsk()}>{t("Not now")}</button></div>}
       {chat.play && <PlayBoard state={chat.play} send={chat.send} />}
-      {chat.invite && <div className="card mt-2 flex flex-wrap items-center gap-2 text-sm" role="alert">
-        <span className="flex-1">{chat.invite.name} {t("invites you to chat")}</span>
-        <button className="btn-primary !px-3 !py-1" onClick={() => { chat.send({ type: "friend_reply", code: chat.invite!.code, accept: true, prefs }); chat.clearInvite(); }}>{t("Accept")}</button>
-        <button className="btn-ghost !px-3 !py-1" onClick={() => { chat.send({ type: "friend_reply", code: chat.invite!.code, accept: false }); chat.clearInvite(); }}>{t("Decline")}</button></div>}
       {chat.timeUp && active && <div className="card mt-2 flex flex-wrap items-center gap-2 text-sm" role="alert">
         <span className="flex-1">{t("Time is up. Keep chatting? It continues only if you both agree.")} ({left}s)</span>
         <button className="btn-primary !px-3 !py-1" onClick={() => chat.send({ type: "extend" })}>{t("Keep chatting")}</button>

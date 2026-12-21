@@ -5,6 +5,7 @@ export const LEGAL: Record<string, { title: string; sections: [string, string[]]
     title: "Privacy Policy",
     sections: [
       ["What this service is", [
+        "TumTum is made just for fun. It is a free, non-commercial project: no ads, no payments and no selling of data. We do not store your chat messages or build a profile of you. To keep people safe we keep only a small amount of temporary technical data, explained in the Privacy Policy.",
         "TumTum is a text-only chat service that connects adults with random strangers. There is no voice, video or group chat. You do not need an account or an email address.",
       ]],
       ["What we process and why", [
@@ -12,6 +13,7 @@ export const LEGAL: Record<string, { title: string; sections: [string, string[]]
         "Device identifier: a random value is saved in a cookie on your device (30 days). We store only its hash. It lets us keep blocks, bans, your friends list and quality signals working after a session ends.",
         "IP address: we use your IP address in memory to limit abuse, such as too many new sessions. We store it only as a keyed hash, not as the address itself. The hash is kept with your session (24 hours) and, if you are reported, with the report for 14 days. Your hosting provider or proxy may keep ordinary access logs that contain IP addresses; see the operator's retention notes [OPERATOR TO COMPLETE: log retention].",
         "Matching preferences: topics, country, mood and speed-chat choices, and the optional pseudonym you type, are used to find a partner and to show your name. They are held in Redis for at most 2 hours; the pseudonym is never saved on your device and disappears when you refresh.",
+        "City and country (optional): only if you tick Show my city and country to my chat partner. We guess it from your internet connection (IP address) when you connect, and show only \"City, Country\" to the person you are chatting with. Nothing else about your location is shown. It is kept only with your temporary matching choices and is deleted when the chat ends (at the latest after two hours); it is never written to the database.",
         "Approximate location (optional): only if you turn on Find people near me and allow your browser to share your location. The server rounds it to about 2 km and uses it only to match you. The search area widens over time: 5 km, 25 km, 100 km, same country (if both people chose a country), then anywhere. Other users never see your location or any distance. The rounded location is removed as soon as you are matched, you cancel the search, or you close the page. You can switch it off at any time and revoke permission in your browser settings.",
         "Friends (optional): if both people in a chat choose Add friend, we create a random code and store, for 30 days after last use, the friend's name at that time (a default name unless they typed a pseudonym), the date added and the hash of their device identifier. Either person can remove the friendship at any time, which removes it for both. No real identity is shared.",
         "Chat ratings (optional): after a chat you may give a thumbs up or down. We keep simple counters against your device hash for 30 days. They are never shown to anyone. Their only effect is that a person with at least 5 ratings in the last 30 days that are mostly negative is placed slightly lower in matching priority. They are never excluded for this reason, and ratings do not replace moderation.",
@@ -67,6 +69,9 @@ export const LEGAL: Record<string, { title: string; sections: [string, string[]]
   terms: {
     title: "Terms of Service",
     sections: [
+      ["Purpose of this service", [
+        "TumTum is made just for fun. It is a free, non-commercial project: no ads, no payments and no selling of data. We do not store your chat messages or build a profile of you. To keep people safe we keep only a small amount of temporary technical data, explained in the Privacy Policy. It is provided as is, without any promise that it will always be available.",
+      ]],
       ["1. Who we are and acceptance", [
         "TumTum is operated by {{OPERATOR}}, established in {{COUNTRY}} (the operator, we, us). By starting a chat you confirm that you have read and accept these Terms, the Privacy Policy, the Community Guidelines and the Age and Child Safety page. If you do not accept them, do not use the service. We record the policy version and time you accepted it with your temporary session.",
       ]],

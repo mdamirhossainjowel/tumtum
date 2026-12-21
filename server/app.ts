@@ -98,6 +98,7 @@ export async function createApp() {
   async function endRoom(id: string, mine: ServerEvent & { type: "ended" } | null, theirs: "partner" | "disconnected" | "moderation" | "timeout" = "partner") {
     const room = await matcher.end(id);
     if (!room) return null;
+    await dropPlace(id); await dropPlace(room.partner);
     await redis.cmd("ZREM", "timers", room.room);
     await redis.cmd("DEL", `timer:${room.room}`, `ext:${room.room}`, `fr:${room.room}`, `fr:ask:${room.room}`, `play:${room.room}`);
     await db.query("UPDATE rooms SET ended_at = now(), end_reason = $2 WHERE id = $1", [room.room, mine?.reason ?? theirs]);
@@ -118,10 +119,28 @@ export async function createApp() {
 
   /** The name other people see. It is an optional pseudonym held only with the temporary match preferences. */
   async function nameOf(id: string) { return (await matcher.prefs(id))?.nickname || DEFAULT_NAME; }
+  /** "City, Country" guessed from the hosting platform's connection headers; "" when unknown. Never stored. */
+  function placeOf(req: http.IncomingMessage): string {
+    const h = (k: string) => { const v = req.headers[k]; return String(Array.isArray(v) ? v[0] : v ?? ""); };
+    let city = h("x-vercel-ip-city") || h("cf-ipcity");
+    try { city = decodeURIComponent(city); } catch {}
+    city = city.replace(/[\p{C}<>]/gu, "").trim().slice(0, 40);
+    const code = (h("x-vercel-ip-country") || h("cf-ipcountry")).trim().toUpperCase();
+    let country = "";
+    if (/^[A-Z]{2}$/.test(code)) { try { country = new Intl.DisplayNames(["en"], { type: "region" }).of(code) ?? ""; } catch {} }
+    if (country === code) country = "";
+    return [city, country].filter(Boolean).join(", ");
+  }
+  async function dropPlace(id: string) {
+    const p = await matcher.prefs(id);
+    if (!p?.place) return;
+    delete p.place;
+    await matcher.setPrefs(id, p);
+  }
   async function peerOf(id: string) {
     const [p] = await db.query<Session>("SELECT nickname, avatar_seed FROM sessions WHERE id = $1", [id]);
     const prefs = await matcher.prefs(id);
-    return p && { nickname: prefs?.nickname || DEFAULT_NAME, avatarSeed: p.avatar_seed, language: prefs?.language ?? "en", learning: prefs?.learning ?? "", mood: prefs?.mood ?? "" };
+    return p && { nickname: prefs?.nickname || DEFAULT_NAME, avatarSeed: p.avatar_seed, language: prefs?.language ?? "en", learning: prefs?.learning ?? "", mood: prefs?.mood ?? "", ...(prefs?.place ? { place: prefs.place } : {}) };
   }
 
   /** The coarse position is only needed while searching: remove it once it has done its job. */
@@ -193,7 +212,7 @@ export async function createApp() {
       language: lang(p?.language) || "en", partnerLanguage: lang(p?.partnerLanguage),
       country: country(p?.country), partnerCountry: country(p?.partnerCountry),
       topics: Array.isArray(p?.topics) ? [...new Set<string>(p.topics)].filter((t) => settings.topics.includes(t)).slice(0, 12) : [],
-      similarOnly: p?.similarOnly === true, 
+      similarOnly: p?.similarOnly === true, showPlace: p?.showPlace === true,
       mood: (MOODS as readonly string[]).includes(p?.mood) ? p.mood : "", timed: p?.timed === true,
       learning: lang(p?.learning) === lang(p?.language) ? "" : lang(p?.learning),
       ...(p?.nearby === true && Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180
@@ -249,14 +268,14 @@ export async function createApp() {
     if (r && evidence?.length) await db.query("INSERT INTO report_evidence (report_id, content) VALUES ($1,$2)", [r.id, evidence]);
   }
 
-  async function onEvent(me: Session, e: ClientEvent) {
+  async function onEvent(me: Session, e: ClientEvent, placeHere = "") {
     const id = me.id;
     const error = (code: string, message: string, clientId?: string) => publish(id, { type: "error", code, message, clientId });
 
     if (e.type === "ping") return void (await touch(id));
     if (e.type === "find") {
       if (!(await allow(redis, `find:${id}`, settings.findsPerMinute, 60))) return void error("slow_down", "You're skipping very fast. Wait a moment and try again.");
-      const prefs = cleanPrefs(e.prefs);
+      const prefs = { ...cleanPrefs(e.prefs), ...(e.prefs?.showPlace === true && placeHere ? { place: placeHere } : {}) };
       // limits repeated searches from changing positions, which could be used to locate people
       if (prefs.nearby && !(await allow(redis, `nearby:${id}`, 10, 3600))) return void error("slow_down", "You've searched near you too many times. Try again later.");
       await endRoom(id, null);
@@ -288,7 +307,7 @@ export async function createApp() {
       if (await matcher.room(id)) return void error("invalid", "Finish this chat first.");
       const theirId = await redis.cmd<string | null>("GET", `dev:${JSON.parse(raw).device}`);
       if (!theirId || (await matcher.room(theirId))) return void (await publish(id, { type: "friend_unavailable" }));
-      if (e.prefs) await matcher.setPrefs(id, { ...cleanPrefs(e.prefs), device: me.device_hash });
+      if (e.prefs) await matcher.setPrefs(id, { ...cleanPrefs(e.prefs), ...(e.prefs?.showPlace === true && placeHere ? { place: placeHere } : {}), device: me.device_hash });
       await redis.cmd("SET", `inv:${theirId}`, JSON.stringify({ code, from: id }), "EX", 60);
       await publish(theirId, { type: "friend_invited", code, name: await nameOf(id) });
       return void (await publish(id, { type: "friend_pending" }));
@@ -300,7 +319,7 @@ export async function createApp() {
       if (inv.code !== e.code || (await redis.cmd<number>("HEXISTS", `friends:${me.device_hash}`, inv.code)) === 0) return void error("invalid", "Friend not found.");
       await redis.cmd("DEL", `inv:${id}`);
       if (e.accept !== true) return void (await publish(inv.from, { type: "friend_declined" }));
-      if (e.prefs) await matcher.setPrefs(id, { ...cleanPrefs(e.prefs), device: me.device_hash });
+      if (e.prefs) await matcher.setPrefs(id, { ...cleanPrefs(e.prefs), ...(e.prefs?.showPlace === true && placeHere ? { place: placeHere } : {}), device: me.device_hash });
       const roomId = crypto.randomUUID();
       if (!(await matcher.pair(inv.from, id, roomId))) return void (await publish(id, { type: "friend_unavailable" }));
       return announce(roomId, inv.from, id, []);
@@ -632,11 +651,11 @@ export async function createApp() {
     try {
       const me = req.url === "/ws" && sameOrigin(req) ? await sessionFrom(req) : null;
       if (!me) return void socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
-      wss.handleUpgrade(req, socket, head, (ws) => connection(ws, me).catch(console.error));
+      wss.handleUpgrade(req, socket, head, (ws) => connection(ws, me, placeOf(req)).catch(console.error));
     } catch (e) { console.error(e); socket.destroy(); }
   });
 
-  async function connection(ws: WebSocket, me: Session) {
+  async function connection(ws: WebSocket, me: Session, placeHere: string) {
     const id = me.id;
     sockets.get(id)?.close(4000, "opened elsewhere");
     sockets.set(id, ws);
@@ -651,7 +670,7 @@ export async function createApp() {
       if (++burst > 20) return ws.close(4008, "flood");
       chain = chain.then(async () => {
         const e = JSON.parse(raw.toString()) as ClientEvent;
-        await onEvent(me, e);
+        await onEvent(me, e, placeHere);
       }).catch((err) => console.error("event failed:", err.message));
     });
     ws.on("close", async () => {
