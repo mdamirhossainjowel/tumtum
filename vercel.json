@@ -4,7 +4,7 @@
   "outputDirectory": "dist",
   "cleanUrls": true,
   "functions": {
-    "api/server.ts": { "maxDuration": 300, "includeFiles": "dist/**" }
+    "api/server.ts": { "maxDuration": 300, "includeFiles": "dist*/**" }
   },
   "rewrites": [
     { "source": "/(.*)", "destination": "/api/server" }

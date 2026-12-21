@@ -52,4 +52,13 @@ for (const name of SLUGS)
   page(name, `${LEGAL_TITLES[name]} — TumTum`, renderToString(createElement(Doc, { name })));
 page("chat", "Chat — TumTum", "", false);
 page("admin", "Admin — TumTum", "", false);
+// Server bundle for Vercel (api/server.ts imports it); harmless elsewhere.
+await esbuild.build({
+  entryPoints: [path.resolve(import.meta.dirname, "../server/app.ts")],
+  outfile: path.resolve(import.meta.dirname, "../dist-server/app.mjs"),
+  bundle: true, platform: "node", format: "esm", target: "node22",
+  external: ["bufferutil", "utf-8-validate"],
+  banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
+  logLevel: "error",
+});
 console.log("built dist/");
