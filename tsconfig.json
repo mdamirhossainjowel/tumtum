@@ -1,2 +1,2 @@
 { "compilerOptions": { "target": "ES2023", "module": "ESNext", "moduleResolution": "Bundler", "strict": true, "noEmit": true, "allowImportingTsExtensions": true, "skipLibCheck": true, "jsx": "react-jsx", "types": ["node"] },
-  "include": ["server", "shared", "web", "scripts/build.ts", "scripts/migrate.ts", "scripts/create-admin.ts", "tests"] }
+  "include": ["api", "server", "shared", "web", "scripts/build.ts", "scripts/migrate.ts", "scripts/create-admin.ts", "tests"] }

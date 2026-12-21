@@ -670,7 +670,7 @@ export async function createApp() {
   // Retry waiting users (soft preferences relax over time), broadcast counts, expire data.
   let ticking = false;
   const tick = setInterval(async () => {
-    if (ticking) return;
+    if (ticking || sockets.size === 0) return; // an idle instance sends no Redis commands
     ticking = true;
     try {
       for (const id of await matcher.waiting()) if (sockets.has(id)) await match(id).catch((e) => console.error(e)); // one failure must not stall the rest
@@ -678,6 +678,7 @@ export async function createApp() {
     try { await sweepTimers(); } catch (e) { console.error(e); } finally { ticking = false; }
   }, 1000);
   const presence = setInterval(async () => {
+    if (sockets.size === 0) return;
     try {
       for (const id of sockets.keys()) {
         await touch(id);
