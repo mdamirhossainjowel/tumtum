@@ -83,7 +83,8 @@ test("match, message, typing, filters, end", async () => {
   assert.equal((await a.next("message")).mine, true);
 
   a.send({ type: "message", text: "visit www.spam.com", clientId: "3" });
-  assert.equal((await a.next("error")).code, "contact_info");
+  assert.equal((await b.next("message")).text, "visit ************"); // masked for the partner...
+  assert.equal((await a.next("message")).text, "visit ************"); // ...and for the sender too
   for (const id of ["4", "5", "6"]) a.send({ type: "message", text: "same", clientId: id });
   assert.equal((await a.next("error")).code, "repeat");
 
@@ -195,7 +196,12 @@ test("blocks outlast a session; money warning; under-18 ends the chat", async ()
   b.send({ type: "message", text: "bkash me taka dao please", clientId: "1" });
   assert.equal((await a.next("safety_note")).note, "money");
   b.send({ type: "message", text: "fuck you", clientId: "2" });
-  assert.equal((await b.next("error")).code, "abusive");
+  assert.equal((await a.next("message")).text, "bkash me taka dao please");
+  assert.equal((await a.next("message")).text, "**** you"); // masked, delivered, not blocked
+  await b.next("message"); // the bkash message, echoed to its sender
+  assert.equal((await b.next("message")).text, "**** you");
+  b.send({ type: "message", text: "ফোন ০১৭১২৩৪৫৬৭৮৯ আর mmaadarchod", clientId: "2b" });
+  assert.equal((await a.next("message")).text, "ফোন " + "*".repeat(12) + " আর " + "*".repeat(11));
   b.send({ type: "message", text: "I am 15", clientId: "3" });
   assert.equal((await a.next("ended")).reason, "moderation");
   assert.ok(!a.inbox.some((e) => e.type === "message" && e.text === "I am 15"));
@@ -491,4 +497,77 @@ test("city and country are shown only when opted in, and are removed after the c
   const mc = await c.next("matched"); const md = await d.next("matched");
   assert.equal(md.peer.place, undefined); void mc;
   await close(c, d);
+});
+
+test("TumTum Night: window math, config, and theme topic only while active", async () => {
+  const { nightInfo } = await import("../server/night.ts");
+  const at = (iso: string) => Date.parse(iso);
+  // default: 21:00-23:00 Bangladesh time = 15:00-17:00 UTC. 2026-12-24 is a Thursday (weekday 4 = Music Night).
+  const before = nightInfo(at("2026-12-24T14:00:00Z"))!, during = nightInfo(at("2026-12-24T15:30:00Z"))!, after = nightInfo(at("2026-12-24T17:30:00Z"))!;
+  assert.equal(before.active, false); assert.equal(before.startsAt, at("2026-12-24T15:00:00Z"));
+  assert.equal(during.active, true); assert.equal(during.name, "Music Night");
+  assert.equal(after.active, false); assert.equal(after.startsAt, at("2026-12-25T15:00:00Z")); assert.equal(after.name, "Would You Rather Night");
+  // a window that crosses midnight is still found after midnight
+  process.env.NIGHT_START = "23"; process.env.NIGHT_HOURS = "3";
+  assert.equal(nightInfo(at("2026-12-24T18:30:00Z"))!.active, true); // 00:30 local on the 25th, theme of the 24th
+  assert.equal(nightInfo(at("2026-12-24T18:30:00Z"))!.name, "Music Night");
+  // always-open window for the live checks
+  process.env.NIGHT_START = "0"; process.env.NIGHT_HOURS = "24";
+  const cfg: any = await (await fetch(`${ORIGIN}/api/config`)).json();
+  assert.equal(cfg.night.active, true);
+  const a = await user(""), b = await user(""), c = await user("");
+  find(a, { topics: [cfg.night.topic], similarOnly: true }); find(b, { topics: [cfg.night.topic], similarOnly: true });
+  const ma = await a.next("matched"); await b.next("matched");
+  assert.deepEqual(ma.shared, [cfg.night.topic]);
+  assert.equal(ma.opener.topic, cfg.night.topic);
+  await close(a, b, c);
+  process.env.NIGHT_ENABLED = "0";
+  const off: any = await (await fetch(`${ORIGIN}/api/config`)).json();
+  assert.equal(off.night, null);
+  delete process.env.NIGHT_ENABLED;
+  process.env.NIGHT_START = "21"; process.env.NIGHT_HOURS = "2";
+});
+
+test("mission cards: matched has a mission, the button sends the same one to both", async () => {
+  for (const k of (await redis.cmd<string[]>("KEYS", "*session:*")) ?? []) await redis.cmd("DEL", k);
+  const a = await user(""), b = await user("");
+  find(a); find(b);
+  const ma = await a.next("matched"); const mb = await b.next("matched");
+  assert.ok(Number.isInteger(ma.mission)); assert.equal(ma.mission, mb.mission);
+  a.send({ type: "mission" });
+  const x = await a.next("mission"), y = await b.next("mission");
+  assert.equal(x.index, y.index);
+  await close(a, b);
+});
+
+test("kindness card: one preset word, delivered once, never after a block", async () => {
+  for (const k of (await redis.cmd<string[]>("KEYS", "*session:*")) ?? []) await redis.cmd("DEL", k);
+  const a = await user(""), b = await user("");
+  find(a); find(b); await a.next("matched"); await b.next("matched");
+  a.send({ type: "leave" }); await a.next("ended"); await b.next("ended");
+  a.send({ type: "kind", index: 99 }); assert.equal((await a.next("error")).code, "invalid");
+  a.send({ type: "kind", index: 2 });
+  assert.equal((await b.next("kind")).index, 2); await a.next("kind_sent");
+  a.send({ type: "kind", index: 1 }); await sleep(300); // second one is ignored
+  const c = await user(""), d = await user("");
+  find(c); find(d); await c.next("matched"); await d.next("matched");
+  c.send({ type: "leave" }); await c.next("ended"); await d.next("ended");
+  d.send({ type: "block" }); await d.next("ended");
+  c.send({ type: "kind", index: 0 }); assert.equal((await c.next("error")).code, "expired");
+  await close(a, b, c, d);
+});
+
+test("mystery reveal needs both people to agree and shares only chosen country and interests", async () => {
+  for (const k of (await redis.cmd<string[]>("KEYS", "*session:*")) ?? []) await redis.cmd("DEL", k);
+  const a = await user(""), b = await user("");
+  find(a, { country: "BD", topics: ["Travel"] }); find(b, { country: "JP" });
+  await a.next("matched"); await b.next("matched");
+  a.send({ type: "reveal_ask" }); await a.next("reveal_pending"); await b.next("reveal_asked");
+  b.send({ type: "reveal_reply", accept: false }); await a.next("reveal_declined");
+  a.send({ type: "reveal_ask" }); await a.next("reveal_pending"); await b.next("reveal_asked");
+  b.send({ type: "reveal_reply", accept: true });
+  const ra = await a.next("revealed"), rb = await b.next("revealed");
+  assert.equal(ra.country, "JP"); assert.deepEqual(ra.topics, []);
+  assert.equal(rb.country, "BD"); assert.deepEqual(rb.topics, ["Travel"]);
+  await close(a, b);
 });

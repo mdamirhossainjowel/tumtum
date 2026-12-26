@@ -3,7 +3,7 @@ import type { Redis } from "./redis.ts";
 import type { Db } from "./db.ts";
 import { DEFAULT_TOPICS } from "../shared/protocol.ts";
 import { config } from "./config.ts";
-import { isSevere } from "./filters.ts";
+import { isSevere, severeTerms } from "./filters.ts";
 
 export const DEFAULT_SETTINGS = {
   messagesPer10s: 8,
@@ -40,8 +40,24 @@ export async function allow(redis: Redis, key: string, limit: number, seconds: n
 
 const CONTACT = /(https?:\/\/|www\.)\S+|\b[\w-]+\.(com|net|org|io|me|ly|gg|xyz)\b|[\w.+-]+@[\w-]+\.\w+|(\+?\d[\s().-]?){9,}/i;
 
+const asciiDigits = (t: string) => t.replace(/[০-৯]/g, (d) => String("০১২৩৪৫৬৭৮৯".indexOf(d))); // same length, so positions still line up
+const stars = (m: string) => "*".repeat(Math.min(Math.max([...m].length, 3), 12));
+
+/** Replaces abusive words, links, emails and phone numbers with ***. The message still goes through, for both people. */
+export function maskText(text: string, settings: Settings): string {
+  let out = text;
+  const g = new RegExp(CONTACT.source, "gi");
+  const flat = asciiDigits(out);
+  let res = "", last = 0, m: RegExpExecArray | null;
+  while ((m = g.exec(flat))) { const hit = m[0].replace(/[\s().-]+$/, ""); res += out.slice(last, m.index) + stars(hit); last = m.index + hit.length; if (!m[0]) g.lastIndex++; }
+  out = res + out.slice(last);
+  out = out.replace(severeTerms(), (x) => stars(x));
+  for (const t of settings.blockedTerms) if (t) out = out.replace(new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), (x) => stars(x));
+  return out;
+}
+
 export function inspect(text: string, settings: Settings): { code: string; message: string } | null {
-  if (CONTACT.test(text)) return { code: "contact_info", message: "Links, email addresses and phone numbers can't be sent." };
+  if (CONTACT.test(asciiDigits(text))) return { code: "contact_info", message: "Links, email addresses and phone numbers can't be sent." };
   const lower = text.toLowerCase();
   if (isSevere(text) || settings.blockedTerms.some((t) => t && lower.includes(t.toLowerCase())))
     return { code: "abusive", message: "That message breaks the community guidelines." };

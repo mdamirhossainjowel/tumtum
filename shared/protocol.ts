@@ -263,6 +263,10 @@ export type ClientEvent =
   | { type: "typing"; active: boolean }
   | { type: "block" }
   | { type: "icebreaker" }
+  | { type: "mission" }                // ask for a new shared mission
+  | { type: "kind"; index: number }    // send one preset kind word to the person you just chatted with
+  | { type: "reveal_ask" }             // ask to swap self-declared country and interests
+  | { type: "reveal_reply"; accept: boolean }
   | { type: "correction"; messageId: string; text: string }
   | { type: "report"; reason: (typeof REPORT_REASONS)[number]; details: string; consent?: boolean; evidence?: Evidence[] }
   | { type: "rate"; up: boolean }
@@ -283,7 +287,7 @@ export type ServerEvent =
   | { type: "ready"; online: number; inRoom: boolean; peer?: Peer }
   | { type: "online"; online: number }
   | { type: "searching" }
-  | { type: "matched"; roomId: string; peer: Peer; shared: string[]; endsAt?: number; opener: { topic: string; index: number } }
+  | { type: "matched"; roomId: string; peer: Peer; shared: string[]; endsAt?: number; opener: { topic: string; index: number }; mission?: number }
   | { type: "message"; id: string; text: string; at: number; mine: boolean; clientId?: string }
   | { type: "typing"; active: boolean }
   | { type: "peer_connection"; connected: boolean }
@@ -304,6 +308,13 @@ export type ServerEvent =
   | { type: "rated" }
   | { type: "safety_note"; note: "money" }
   | { type: "icebreaker"; index: number; topic: string }
+  | { type: "mission"; index: number }
+  | { type: "kind"; index: number }
+  | { type: "kind_sent" }
+  | { type: "reveal_pending" }
+  | { type: "reveal_asked" }
+  | { type: "reveal_declined" }
+  | { type: "revealed"; country: string; topics: string[] }
   | { type: "correction"; messageId: string; text: string }
   | { type: "error"; code: string; message: string; clientId?: string };
 
@@ -317,3 +328,37 @@ export const ICEBREAKERS = [
   "What would you learn if you had a free year?",
   "Tea or coffee? How do people make it where you are?",
 ];
+
+/** Shared two-person missions: both people see the same prompt. Text only, nothing is stored. */
+export const MISSIONS = [
+  "Find 3 things you both like. First one to finish wins!",
+  "Guess each other's country, then tell the truth.",
+  "Guess your partner's favourite food in 3 tries.",
+  "Each describe your day using only 3 emojis. Can you decode them?",
+  "Tell one thing most people don't know about your hometown.",
+  "Agree on one movie you would both watch tonight.",
+  "Teach each other one word from your language.",
+  "Build a story together: each person adds one sentence, 6 sentences in total.",
+] as const;
+
+/** The only kind words that can be sent after a chat. Preset on purpose: no free text, so no abuse. */
+export const KIND_WORDS = [
+  "You were fun to talk to 😊",
+  "Thanks for the great chat!",
+  "You made my day 🌟",
+  "Loved your sense of humor 😄",
+  "Good luck with everything! 🍀",
+] as const;
+
+/** TumTum Night: one themed matching window per day. The theme depends on the weekday (0 = Sunday). */
+export const NIGHT_THEMES = [
+  { name: "Late Night Talks", emoji: "🌙", questions: ["What keeps you awake at night?", "What is a memory you think about when it's quiet?", "What would you tell your younger self?", "What is something you want to do before the year ends?"] },
+  { name: "Unpopular Opinion Night", emoji: "🔥", questions: ["What is your most unpopular opinion?", "Which popular thing is overrated, in your view?", "What do you disagree about with most of your friends?", "Which rule would you remove from your school or work?"] },
+  { name: "Guess the Movie Night", emoji: "🎬", questions: ["Describe a film in one sentence without naming it. Can they guess?", "Which film have you watched the most times?", "Which movie ending surprised you the most?", "Which actor would you want to play you?"] },
+  { name: "Confession Night", emoji: "🤫", questions: ["Tell a harmless confession, like a silly habit.", "What is a small thing you pretend to like?", "What is the funniest thing you did as a kid?", "What is a food you secretly love?"] },
+  { name: "Music Night", emoji: "🎧", questions: ["Which song is stuck in your head right now?", "Which song reminds you of home?", "What was the first concert or song you loved?", "Share a song that cheers you up."] },
+  { name: "Would You Rather Night", emoji: "🎲", questions: ["Would you rather travel to the past or the future?", "Would you rather be able to fly or be invisible?", "Would you rather never use social media again or never watch a film again?", "Would you rather live by the sea or in the mountains?"] },
+  { name: "Dream & Goals Night", emoji: "✨", questions: ["What is one dream you have not told many people?", "Where do you want to be in five years?", "Which skill would you love to learn?", "What would you do with one free month?"] },
+] as const;
+export const nightTopic = (name: string) => `🔥 ${name}`;
+for (const th of NIGHT_THEMES) (TOPIC_QUESTIONS as Record<string, readonly string[]>)[nightTopic(th.name)] = th.questions;

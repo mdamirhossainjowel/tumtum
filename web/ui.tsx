@@ -1,4 +1,14 @@
 import type { ReactNode } from "react";
+
+/** Fetch + parse JSON without ever showing raw parser/network errors to people. */
+export async function safeFetch(url: string, init?: RequestInit): Promise<{ ok: boolean; status: number; data: any }> {
+  let r: Response;
+  try { r = await fetch(url, init); } catch { return { ok: false, status: 0, data: { error: "Can't reach TumTum. Please check your internet connection and try again." } }; }
+  let data: any = null;
+  try { data = await r.json(); } catch { /* not JSON */ }
+  if (!data) data = { error: "Something went wrong on our side. Please try again in a moment." };
+  return { ok: r.ok, status: r.status, data };
+}
 import { useT } from "./i18n.ts";
 import { InstallButton } from "./install.tsx";
 

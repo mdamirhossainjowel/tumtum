@@ -16,3 +16,18 @@ export const asksForMoney = (text: string) => MONEY.test(text);
 const MINOR = /\b(i am|i'm|im|my age is) (1[0-7])(?![\d:.])(?!\s*(minutes?|mins?|hours?|days?|km|miles|%|th\b|st\b|rd\b))|\b(amar (boyos|boyosh|age)) 1[0-7](?!\d)|আমার বয়স 1[0-7](?!\d)|我(今年)?1[0-7]岁/iu;
 export const suggestsMinor = (text: string) =>
   MINOR.test(text.replace(/[০-৯]/g, (d) => String("০১২৩৪৫৬৭৮৯".indexOf(d))));
+
+/** Matching regex for masking: tolerates stretched letters ("fuuuck") and, for longer Latin words, separators ("f.u.c.k"). */
+let masker: RegExp | undefined;
+export function severeTerms(): RegExp {
+  if (!masker) {
+    const word = (t: string) => {
+      const chars = [...t];
+      const latin = /^[a-z ]+$/.test(t) && t.length >= 4;
+      return chars.map((c) => (c === " " ? "\\s+" : `${escape(c)}+`)).join(latin ? "[\\s._*\\-]*" : "");
+    };
+    masker = new RegExp(`(?<![\\p{L}\\p{M}])(${SEVERE.map(word).join("|")})(?![\\p{L}\\p{M}])`, "giu");
+  }
+  masker.lastIndex = 0;
+  return masker;
+}

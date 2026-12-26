@@ -8,11 +8,12 @@ import { Db } from "./db.ts";
 import { Redis } from "./redis.ts";
 import { Matcher, STALE_MS } from "./matching.ts";
 import { asksForMoney, suggestsMinor } from "./filters.ts";
-import { allow, inspect, ipHash, isRepeat, loadSettings, type Settings } from "./safety.ts";
+import { nightInfo } from "./night.ts";
+import { allow, inspect, maskText, ipHash, isRepeat, loadSettings, type Settings } from "./safety.ts";
 import { adminRoutes } from "./admin.ts";
 import { HttpError, readJson, send, cookies, sha256 } from "./http.ts";
 import type { Evidence } from "../shared/protocol.ts";
-import { LANGUAGES, REPORT_REASONS, ICEBREAKERS, TOPIC_QUESTIONS, MOODS, REACTIONS, GAMES, POLICY_VERSION, DEFAULT_NAME, PLAY_KINDS, type PlayState, type ClientEvent, type Prefs, type ServerEvent } from "../shared/protocol.ts";
+import { LANGUAGES, REPORT_REASONS, ICEBREAKERS, TOPIC_QUESTIONS, MOODS, REACTIONS, GAMES, POLICY_VERSION, DEFAULT_NAME, MISSIONS, KIND_WORDS, PLAY_KINDS, type PlayState, type ClientEvent, type Prefs, type ServerEvent } from "../shared/protocol.ts";
 
 export interface Ctx { db: Db; redis: Redis; matcher: Matcher; settings: () => Settings; reload: () => Promise<void>;
   suspend: (sessionId: string) => Promise<void> }
@@ -101,7 +102,12 @@ export async function createApp() {
     await dropPlace(id); await dropPlace(room.partner);
     await redis.cmd("ZREM", "timers", room.room);
     await redis.cmd("DEL", `timer:${room.room}`, `ext:${room.room}`, `fr:${room.room}`, `fr:ask:${room.room}`, `play:${room.room}`);
-    await db.query("UPDATE rooms SET ended_at = now(), end_reason = $2 WHERE id = $1", [room.room, mine?.reason ?? theirs]);
+    await redis.cmd("DEL", `rv:${room.room}`);
+    const why = mine?.reason ?? theirs;
+    // lets the two people send one preset kind word each, for 10 minutes; only the partner's id, no content
+    if (why !== "blocked" && why !== "reported" && why !== "moderation")
+      for (const [x, y] of [[id, room.partner], [room.partner, id]]) await redis.cmd("SET", `last:${x}`, y, "EX", 600);
+    await db.query("UPDATE rooms SET ended_at = now(), end_reason = $2 WHERE id = $1", [room.room, why]);
     if (mine) await publish(id, mine);
     await publish(room.partner, { type: "ended", reason: theirs });
     return room;
@@ -169,9 +175,10 @@ export async function createApp() {
         await redis.cmd("ZADD", "timers", endsAt, roomId);
       }
       // a conversation starter from a topic they share (or from either person's topics), so they have something to talk about
+      const mission = crypto.randomInt(MISSIONS.length);
       const opener = pickQuestion(shared.length ? shared : [...new Set([...(pa?.topics ?? []), ...(pb?.topics ?? [])])]);
       for (const [to, other] of [[a, b], [b, a]])
-        await publish(to, { type: "matched", roomId, shared, endsAt, opener, peer: (await peerOf(other))! });
+        await publish(to, { type: "matched", roomId, shared, endsAt, opener, mission, peer: (await peerOf(other))! });
       await dropLocation(a); await dropLocation(b);
     } catch (e) {
       await endRoom(a, { type: "ended", reason: "disconnected" }, "disconnected"); // don't strand a half-made room
@@ -204,6 +211,7 @@ export async function createApp() {
   }
 
   const cleanPrefs = (p: any): Prefs => {
+    const night = nightInfo();
     const lang = (v: unknown) => (typeof v === "string" && Object.hasOwn(LANGUAGES, v) ? v : "");
     const country = (v: unknown) => (typeof v === "string" && /^[A-Z]{2}$/.test(v) ? v : "");
     const name = String(p?.nickname ?? "").replace(/[\p{C}<>]/gu, "").trim().slice(0, 24);
@@ -211,7 +219,7 @@ export async function createApp() {
       nickname: name && !inspect(name, settings) ? name : "",
       language: lang(p?.language) || "en", partnerLanguage: lang(p?.partnerLanguage),
       country: country(p?.country), partnerCountry: country(p?.partnerCountry),
-      topics: Array.isArray(p?.topics) ? [...new Set<string>(p.topics)].filter((t) => settings.topics.includes(t)).slice(0, 12) : [],
+      topics: Array.isArray(p?.topics) ? [...new Set<string>(p.topics)].filter((t) => settings.topics.includes(t) || (night?.active && t === night.topic)).slice(0, 12) : [],
       similarOnly: p?.similarOnly === true, showPlace: p?.showPlace === true,
       mood: (MOODS as readonly string[]).includes(p?.mood) ? p.mood : "", timed: p?.timed === true,
       learning: lang(p?.learning) === lang(p?.language) ? "" : lang(p?.learning),
@@ -337,6 +345,16 @@ export async function createApp() {
       return void (await publish(id, { type: "rated" }));
     }
 
+    if (e.type === "kind") {
+      const word = Number.isInteger(e.index) ? KIND_WORDS[e.index] : undefined;
+      if (!word) return void error("invalid", "Choose one of the kind words.");
+      const to = await redis.cmd<string | null>("GET", `last:${id}`);
+      if (!to) return void error("expired", "That chat ended too long ago to send a kind word.");
+      if (!(await redis.cmd("SET", `kind:${id}`, 1, "NX", "EX", 600))) return; // one per ended chat
+      await publish(to, { type: "kind", index: e.index });
+      return void (await publish(id, { type: "kind_sent" }));
+    }
+
     const current = await matcher.room(id);
     const room = current ?? (e.type === "block" || e.type === "report" ? await matcher.lastRoom(id) : null);
     if (!room) return void error("no_room", "That conversation has ended.");
@@ -449,8 +467,12 @@ export async function createApp() {
         await modEvent(id, "rate_limit");
         return void error("slow_down", "You're sending messages too quickly.", clientId);
       }
-      const problem = inspect(text, settings) ?? ((await isRepeat(redis, id, text)) ? { code: "repeat", message: "Don't repeat the same message." } : null);
+      // abusive words, links and phone numbers are not blocked: they become *** for both people, so nobody sees them
+      const flagged = inspect(text, settings);
+      const problem = flagged?.code === "spam" ? flagged : ((await isRepeat(redis, id, text)) ? { code: "repeat", message: "Don't repeat the same message." } : null);
       if (problem) { await modEvent(id, problem.code); return void error(problem.code, problem.message, clientId); }
+      if (flagged) await modEvent(id, flagged.code);
+      const shown = flagged ? maskText(text, settings) : text;
       if (suggestsMinor(text)) {
         // not delivered; the chat ends and a person reviews it
         // no message text is kept: moderators see only that the automatic check fired
@@ -460,13 +482,13 @@ export async function createApp() {
       }
       const msgId = crypto.randomUUID();
       const at = Date.now();
-      await publish(id, { type: "message", id: msgId, text, at, mine: true, clientId });
+      await publish(id, { type: "message", id: msgId, text: shown, at, mine: true, clientId });
       await redis.cmd("INCR", "stats:messages");
       if (asksForMoney(text)) {
         await publish(room.partner, { type: "safety_note", note: "money" });
         await db.query("INSERT INTO moderation_events (session_id, kind) VALUES ($1,$2)", [id, "money_request"]);
       }
-      await publish(room.partner, { type: "message", id: msgId, text, at, mine: false });
+      await publish(room.partner, { type: "message", id: msgId, text: shown, at, mine: false });
       return;
     }
 
@@ -495,6 +517,34 @@ export async function createApp() {
       return;
     }
 
+    if (e.type === "mission") {
+      if (!current || !(await allow(redis, `mis:${id}`, 5, 60))) return void error("slow_down", "You're sending messages too quickly.");
+      const event: ServerEvent = { type: "mission", index: crypto.randomInt(MISSIONS.length) };
+      await publish(id, event);
+      await publish(room.partner, event);
+      return;
+    }
+    if (e.type === "reveal_ask" || e.type === "reveal_reply") {
+      if (!current || !(await allow(redis, `rv:${id}`, 6, 300))) return void error("slow_down", "You're sending messages too quickly.");
+      const key = `rv:${room.room}`, st = await redis.cmd<string | null>("GET", key);
+      const share = async (to: string, whose: string) => {
+        const p = await matcher.prefs(whose);
+        await publish(to, { type: "revealed", country: p?.country ?? "", topics: (p?.topics ?? []).slice(0, 12) });
+      };
+      const both = async () => { await redis.cmd("SET", key, "done", "EX", 3600); await share(id, room.partner); await share(room.partner, id); };
+      if (st === "done") return;
+      if (e.type === "reveal_ask") {
+        if (st && st !== id) return void (await both()); // they asked at the same time: that counts as agreeing
+        await redis.cmd("SET", key, id, "EX", 3600);
+        await publish(id, { type: "reveal_pending" });
+        return void (await publish(room.partner, { type: "reveal_asked" }));
+      }
+      if (!st || st === id) return;
+      if (e.accept === true) return void (await both());
+      await redis.cmd("DEL", key);
+      return void (await publish(st, { type: "reveal_declined" }));
+    }
+    if (e.type === "block" || e.type === "report") await redis.cmd("DEL", `last:${id}`, `last:${room.partner}`);
     if (e.type === "block") {
       await blockPartner(me, room.partner);
       await db.query("INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1,$2) ON CONFLICT DO NOTHING", [id, room.partner]);
@@ -534,7 +584,7 @@ export async function createApp() {
     const url = new URL(req.url ?? "/", "http://x");
     if (req.method !== "GET" && req.method !== "HEAD" && !sameOrigin(req)) throw new HttpError(403, "Bad origin");
 
-    if (url.pathname === "/api/config") return send(res, 200, { topics: settings.topics, online: await online(), helpLines: settings.helpLines, policyVersion: POLICY_VERSION });
+    if (url.pathname === "/api/config") return send(res, 200, { topics: settings.topics, online: await online(), helpLines: settings.helpLines, policyVersion: POLICY_VERSION, night: nightInfo() });
     if (url.pathname === "/api/health") {
       await db.query("SELECT 1"); await redis.cmd("PING");
       return send(res, 200, { ok: true });

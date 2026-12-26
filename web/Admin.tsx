@@ -1,11 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Logo } from "./ui.tsx";
+import { Logo, safeFetch } from "./ui.tsx";
 
 async function api(path: string, method = "GET", body?: unknown) {
-  const r = await fetch(`/api/admin${path}`, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
-  const d = await r.json();
-  if (!r.ok) throw Object.assign(new Error(d.error), { status: r.status });
-  return d;
+  const r = await safeFetch(`/api/admin${path}`, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  if (!r.ok) throw Object.assign(new Error(r.data.error), { status: r.status });
+  return r.data;
 }
 const LABELS: Record<string, string> = { totalSessions: "Sessions (unexpired)", activeUsers: "Active users", activeRooms: "Active rooms", queue: "In queue",
   messages: "Messages relayed", appInstalls: "App installs (approx.)", reports: "Reports", openReports: "Open reports", blocks: "Blocks", uptimeSeconds: "Uptime (s)", memoryMb: "Memory (MB)" };

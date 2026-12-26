@@ -78,3 +78,12 @@ Waiting users are retried every second. The oldest 500 queue entries are conside
 - Monetisation: nothing built; no ads or payments.
 
 - Optional "Show my city and country to my chat partner" (`prefs.showPlace`): the server builds "City, Country" from the connection headers (`x-vercel-ip-city`/`x-vercel-ip-country`, or Cloudflare `cf-ipcity`/`cf-ipcountry`), keeps it only in the temporary match prefs (`mm:p:<id>`, max 2 h) and deletes it when the chat ends. Never written to the database. Without those headers (e.g. local dev) nothing is shown.
+
+## TumTum Night, missions, kind words, mystery reveal
+- **TumTum Night** (`server/night.ts`, exposed as `night` in `/api/config`): daily themed window, theme by weekday (`NIGHT_THEMES` in `shared/protocol.ts`). Env: `NIGHT_TZ_OFFSET_MIN` (default 360 = Bangladesh), `NIGHT_START` (hour, default 21), `NIGHT_HOURS` (default 2), `NIGHT_ENABLED=0` to switch off. The theme is a special topic string; joiners are matched with `similarOnly`. Nothing stored.
+- **Missions**: `matched.mission` (same index for both) is shown as a card after 40 s; the 🎯 button sends `{type:"mission"}` (5/min) and both get the same new mission.
+- **Kind words**: `endRoom` sets `last:<id>` = partner id (10 min TTL, not for blocked/reported/moderation chats; deleted on block/report). `{type:"kind", index}` (index into 5 preset `KIND_WORDS`) is delivered once (`kind:<id>` NX). No free text.
+- **Mystery reveal**: `reveal_ask` / `reveal_reply` with Redis key `rv:<room>` (1 h, deleted when the chat ends). On mutual consent each side gets the other's self-declared `country` and topics from the match prefs. The "≥ 10 messages" gate is client-side only (the server stores no messages).
+
+## Message masking
+`inspect()` still rejects spam and bad nicknames, but abusive words, links, emails and phone numbers (also Bengali digits, stretched or separated letters) are no longer blocked in chat: `maskText()` (server/safety.ts) replaces them with `*` and the masked text is sent to BOTH people. Counts still go to `moderation_events`. The original text is never stored.

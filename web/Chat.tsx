@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Avatar, Layout } from "./ui.tsx";
+import { Avatar, Layout, safeFetch } from "./ui.tsx";
 import { useChat, type Msg } from "./useChat.ts";
 import { useLang, useT } from "./i18n.ts";
-import { DEFAULT_NAME, MOODS, POLICY_VERSION, REACTIONS, REPORT_REASONS, type ClientEvent, type Evidence, type Prefs } from "../shared/protocol.ts";
+import { DEFAULT_NAME, KIND_WORDS, MOODS, POLICY_VERSION, REACTIONS, REPORT_REASONS, type ClientEvent, type Evidence, type Prefs } from "../shared/protocol.ts";
 
 const COUNTRIES = ["AR","AU","BD","BR","CA","CN","DE","EG","ES","FR","GB","ID","IN","IT","JP","KR","MX","MY","NG","NL","PH","PK","PL","RU","SA","SG","TH","TR","AE","US","VN","ZA"];
 type Me = { nickname: string; avatarSeed: string };
@@ -12,19 +12,19 @@ function loadPrefs(): Prefs {
   try { return { ...base, ...JSON.parse(localStorage.getItem("sc_prefs") ?? "{}"), learning: "", nickname: undefined, language: "en", partnerLanguage: "", lat: undefined, lon: undefined }; } catch { return base; }
 }
 async function api(method: string, body?: unknown, all = false) {
-  const r = await fetch("/api/session" + (all ? "?all=1" : ""), { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
-  const d = await r.json();
-  if (!r.ok) throw new Error(d.error);
-  return d;
+  const r = await safeFetch("/api/session" + (all ? "?all=1" : ""), { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  if (!r.ok) throw new Error(r.data.error);
+  return r.data;
 }
 
 export function ChatPage() {
+  const t = useT();
   const [me, setMe] = useState<Me | null>(null);
   const [saved, setPrefs] = useState(loadPrefs);
   const [nick, setNick] = useState(""); // never saved: gone after a refresh
   const prefs = { ...saved, nickname: nick };
   const [topics, setTopics] = useState<string[]>([]);
-  const [info, setInfo] = useState<{ online: number; helpLines?: string[] }>();
+  const [info, setInfo] = useState<{ online: number; helpLines?: string[]; night?: { active: boolean; name: string; emoji: string; topic: string; startsAt: number } | null }>();
   const [suspended, setSuspended] = useState(false);
   const chat = useChat(!!me, () => { setMe(null); api("GET").then((d) => setSuspended(d.suspended)).catch(() => {}); });
 
@@ -44,8 +44,11 @@ export function ChatPage() {
         <span className="flex-1">{chat.invite.name} {t("invites you to chat")}</span>
         <button className="btn-primary !px-3 !py-1" onClick={() => { chat.send({ type: "friend_reply", code: chat.invite!.code, accept: true, prefs }); chat.clearInvite(); }}>{t("Accept")}</button>
         <button className="btn-ghost !px-3 !py-1" onClick={() => { chat.send({ type: "friend_reply", code: chat.invite!.code, accept: false }); chat.clearInvite(); }}>{t("Decline")}</button></div>}
+      {chat.kindIn && <div className="card mx-auto mb-3 flex max-w-2xl items-center gap-2 text-sm" role="status">
+        <span className="flex-1">💌 {t("A stranger you chatted with sent you a kind word:")} <b>{t(chat.kindIn)}</b></span>
+        <button className="btn-ghost !px-3 !py-1" onClick={chat.clearKind}>{t("Thanks")}</button></div>}
       {suspended || chat.notice === "Your session has been suspended." ? <Appeal /> : inLobby ? (
-        <Lobby me={me} prefs={prefs} update={update} topics={topics}
+        <Lobby night={info?.night ?? null} me={me} prefs={prefs} update={update} topics={topics}
           ready={!me || chat.connected} notice={chat.notice}
           onStart={chat.find}
           nick={nick} setNick={setNick}
@@ -65,8 +68,8 @@ function Appeal() {
   const [result, setResult] = useState("");
   async function submit(e: FormEvent) {
     e.preventDefault();
-    const r = await fetch("/api/appeal", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message }) });
-    setResult(r.ok ? "Appeal sent. A moderator will review it." : (await r.json()).error);
+    const r = await safeFetch("/api/appeal", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message }) });
+    setResult(r.ok ? "Appeal sent. A moderator will review it." : r.data.error);
   }
   return (
     <form onSubmit={submit} className="mx-auto w-full max-w-md space-y-3 px-4 py-12">
@@ -79,8 +82,8 @@ function Appeal() {
   );
 }
 
-function Lobby({ me, prefs, update, topics, ready, notice, onStart, onCreate, onDelete, chat, nick, setNick }: {
-  me: Me | null; prefs: Prefs; update: (c: Partial<Prefs>) => void; topics: string[]; ready: boolean; notice: string;
+function Lobby({ night, me, prefs, update, topics, ready, notice, onStart, onCreate, onDelete, chat, nick, setNick }: {
+  night: { active: boolean; name: string; emoji: string; topic: string; startsAt: number } | null; me: Me | null; prefs: Prefs; update: (c: Partial<Prefs>) => void; topics: string[]; ready: boolean; notice: string;
   onStart: (prefs: Prefs) => void; nick: string; setNick: (n: string) => void; onCreate: (adult: boolean) => Promise<void>; onDelete: (all: boolean) => void; chat: ReturnType<typeof useChat>;
 }) {
   const [adult, setAdult] = useState(false);
@@ -92,7 +95,9 @@ function Lobby({ me, prefs, update, topics, ready, notice, onStart, onCreate, on
   // If the session was just created, start searching as soon as the socket is up.
   useEffect(() => { if (queued && me && ready) { setQueued(false); begin().catch((err) => setError((err as Error).message)); } }, [queued, me, ready]);
 
+  const [joinNight, setJoinNight] = useState(false);
   async function begin() {
+    if (joinNight && night?.active) return onStart({ ...prefs, topics: [night.topic], similarOnly: true, mood: "", timed: false, nearby: false, partnerCountry: "" });
     if (!prefs.nearby) return onStart(prefs);
     const pos = await new Promise<GeolocationPosition>((ok, no) => navigator.geolocation
       ? navigator.geolocation.getCurrentPosition(ok, no, { timeout: 10000, maximumAge: 600000 }) : no(new Error("no geolocation")))
@@ -117,8 +122,20 @@ function Lobby({ me, prefs, update, topics, ready, notice, onStart, onCreate, on
   );
   return (
     <form onSubmit={submit} className="mx-auto w-full max-w-2xl space-y-6 px-4 py-8">
-      <h1 className="text-2xl font-bold">{t("Who would you like to meet?")}</h1>
+      <h1 className="text-3xl font-bold">{t("Meet someone new")}</h1>
+      <p className="-mt-3 text-muted">{t("Chat with a stranger. Text only, free, no sign-up.")}</p>
       {notice && <p className="card" role="status">{t(notice)}</p>}
+      {!me && <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" required checked={adult} onChange={(e) => setAdult(e.target.checked)} />
+        <span>{t("I am 18 or older, and I accept the")} <a className="underline" href="/terms" target="_blank">{t("Terms of Service")}</a>, <a className="underline" href="/privacy-policy" target="_blank">{t("Privacy Policy")}</a> {t("and")} <a className="underline" href="/community-guidelines" target="_blank">{t("Community Guidelines")}</a>.<br /><span className="text-xs text-muted">{t("A checkbox can't prove your age. Anyone who appears to be under 18 is removed.")}</span></span></label>}
+      {error && <p className="text-accent" role="alert">{t(error)}</p>}
+      <button className="btn-primary w-full !py-4 text-lg sm:w-auto sm:!px-10" disabled={busy || !ready} onClick={() => setJoinNight(false)}>{t(ready ? "Start chatting" : "Connecting…")}</button>
+      {night?.active
+        ? <button className="w-full rounded-xl border-2 border-accent bg-card px-4 py-4 text-left" disabled={busy || !ready} onClick={() => setJoinNight(true)}>
+            <span className="block text-lg font-bold">🔥 {t("Tonight on TumTum")}: {night.emoji} {t(night.name)}</span>
+            <span className="block text-sm text-muted">{t("Only people who join this theme are matched together. It ends soon.")}</span></button>
+        : night && <p className="text-sm text-muted">{night.emoji} {t("Next TumTum Night")}: <b>{t(night.name)}</b>, {new Date(night.startsAt).toLocaleString([], { weekday: "long", hour: "numeric", minute: "2-digit" })}</p>}
+      <details className="card"><summary className="cursor-pointer font-medium">{t("Options")} <span className="text-sm font-normal text-muted">· {t("interests, mood, speed chat, near me")}</span></summary>
+        <div className="mt-5 space-y-6">
       <label className="block text-sm font-medium">{t("Pseudonym (optional)")}
         <input className="field mt-1" maxLength={24} value={nick} onChange={(e) => setNick(e.target.value)} placeholder={DEFAULT_NAME} autoComplete="off" />
         <span className="mt-1 block text-xs font-normal text-muted">{t("Others see this name. It is not saved: after you refresh the page it goes back to")} {DEFAULT_NAME}.</span>
@@ -152,6 +169,8 @@ function Lobby({ me, prefs, update, topics, ready, notice, onStart, onCreate, on
         </div>
         <p className="mt-3 text-xs text-muted">{t("Preferences relax after a short wait so you still find someone when few people are online.")}</p>
       </details>
+        </div>
+      </details>
       {me && chat.friends.length > 0 && <fieldset className="card"><legend className="px-1 text-sm font-medium">{t("Friends")}</legend>
         <ul className="space-y-2">{chat.friends.map((f) => <li key={f.code} className="flex items-center gap-2 text-sm">
           <span className="flex-1">{f.name} <span className="text-xs text-muted">· {t("added")} {new Date(f.since).toLocaleDateString()} · {f.online ? "● " + t("online") : t("offline")}</span></span>
@@ -160,11 +179,7 @@ function Lobby({ me, prefs, update, topics, ready, notice, onStart, onCreate, on
         </li>)}</ul>
         <p className="mt-2 text-xs text-muted">{t("Friend codes are stored on this device for 30 days after your last visit, and only while you're friends.")}</p>
       </fieldset>}
-      {!me && <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" required checked={adult} onChange={(e) => setAdult(e.target.checked)} />
-        <span>{t("I am 18 or older, and I accept the")} <a className="underline" href="/terms" target="_blank">{t("Terms of Service")}</a>, <a className="underline" href="/privacy-policy" target="_blank">{t("Privacy Policy")}</a> {t("and")} <a className="underline" href="/community-guidelines" target="_blank">{t("Community Guidelines")}</a>.<br /><span className="text-xs text-muted">{t("A checkbox can't prove your age. Anyone who appears to be under 18 is removed.")}</span></span></label>}
-      {error && <p className="text-accent" role="alert">{t(error)}</p>}
-      <div className="flex flex-wrap items-center gap-3">
-        <button className="btn-primary !px-8 !py-3" disabled={busy || !ready}>{t(ready ? "Find a stranger" : "Connecting…")}</button>
+      <div className="flex flex-wrap items-center gap-3 pt-2">
         {me && <button type="button" className="text-sm text-muted underline" onClick={() => onDelete(false)}>{t("Delete my session")}</button>}
         {me && <button type="button" className="text-sm text-muted underline" onClick={() => confirm(t("Delete your friends, ratings and blocks from this device and server?")) && onDelete(true)}>{t("Delete all my data")}</button>}
       </div>
@@ -248,6 +263,14 @@ function Room({ chat, prefs, update, me, helpLines }: { chat: ReturnType<typeof 
     setText(""); clearTimeout(idle.current); typingSince.current = 0;
   }
   const searching = chat.status === "searching";
+  const [waited, setWaited] = useState(0);
+  useEffect(() => {
+    if (!searching) { setWaited(0); return; }
+    const t0 = Date.now();
+    const id = setInterval(() => setWaited(Math.floor((Date.now() - t0) / 1000)), 1000);
+    return () => clearInterval(id);
+  }, [searching]);
+  const narrowed = prefs.topics.length > 0 || !!prefs.mood || prefs.timed || prefs.nearby || !!prefs.partnerCountry;
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col px-3 py-2 sm:py-3">
       <div className="card flex flex-wrap items-center gap-2 !p-2 sm:gap-3 sm:!p-3">
@@ -287,6 +310,18 @@ function Room({ chat, prefs, update, me, helpLines }: { chat: ReturnType<typeof 
         <span className="flex-1">🤝 {chat.friendAsk} {t("wants to add you as a friend")}</span>
         <button className="btn-primary !px-3 !py-1" onClick={() => { chat.send({ type: "friend_add" }); chat.clearFriendAsk(); }}>{t("Add friend")}</button>
         <button className="btn-ghost !px-3 !py-1" onClick={() => chat.clearFriendAsk()}>{t("Not now")}</button></div>}
+      {active && chat.reveal === "asked" && <div className="card mt-2 flex flex-wrap items-center gap-2 text-sm" role="alert">
+        <span className="flex-1">🎭 {t("They want to swap countries and interests with you. Both of you must agree. Only what you chose in your own options is shared.")}</span>
+        <button className="btn-primary !px-3 !py-1" onClick={() => chat.send({ type: "reveal_reply", accept: true })}>{t("Yes, reveal")}</button>
+        <button className="btn-ghost !px-3 !py-1" onClick={() => chat.send({ type: "reveal_reply", accept: false })}>{t("No thanks")}</button></div>}
+      {active && chat.reveal === "declined" && <p className="mt-2 text-center text-sm text-muted">{t("They chose not to reveal. That's okay.")}</p>}
+      {active && chat.reveal === "pending" && <p className="mt-2 text-center text-sm text-muted">{t("Waiting for them to agree…")}</p>}
+      {active && (chat.reveal === "none" || chat.reveal === "declined") && chat.messages.filter((m) => !m.system).length >= 10 &&
+        <button type="button" className="btn-ghost mt-2 w-full !py-1 text-sm" onClick={() => chat.send({ type: "reveal_ask" })}>🎭 {t("Mystery reveal: swap country and interests (both must agree)")}</button>}
+      {chat.status === "ended" && chat.canRate && !chat.kindSent && <div className="card mt-2 text-sm">
+        <p className="mb-2">💌 {t("Send a kind word. It is anonymous and can't be replied to.")}</p>
+        <div className="flex flex-wrap gap-2">{KIND_WORDS.map((w, i) => <button key={w} type="button" className="btn-ghost !px-3 !py-1" onClick={() => chat.send({ type: "kind", index: i })}>{t(w)}</button>)}</div></div>}
+      {chat.status === "ended" && chat.kindSent && <p className="mt-2 text-center text-sm text-muted">💌 {t("Kind word sent.")}</p>}
       {chat.play && <PlayBoard state={chat.play} send={chat.send} />}
       {chat.timeUp && active && <div className="card mt-2 flex flex-wrap items-center gap-2 text-sm" role="alert">
         <span className="flex-1">{t("Time is up. Keep chatting? It continues only if you both agree.")} ({left}s)</span>
@@ -301,8 +336,12 @@ function Room({ chat, prefs, update, me, helpLines }: { chat: ReturnType<typeof 
       <div className="flex-1 overflow-y-auto py-4">
         {searching && <div className="mt-16 flex flex-col items-center gap-4 text-muted">
           <div className="flex gap-2">{[0, 1, 2].map((i) => <span key={i} className="h-3 w-3 animate-bounce rounded-full bg-brand motion-reduce:animate-none" style={{ animationDelay: `${i * 150}ms` }} />)}</div>
-          <p>{t("Looking for a stranger. Keep this tab open.")}</p></div>}
-        {active && !chat.messages.length && <p className="mt-16 text-center text-muted">{t("You're connected. Say hello 👋")}</p>}
+          <p>{t("Looking for a stranger. Keep this tab open.")}</p>
+          {waited >= 15 && <div className="card max-w-sm text-center text-sm">
+            <p>{t("Taking a while. There may not be many people online right now. We will connect you the moment someone arrives.")}</p>
+            {narrowed && <button type="button" className="btn-primary mt-3" onClick={() => chat.find({ ...prefs, topics: [], similarOnly: false, mood: "", timed: false, nearby: false, partnerCountry: "" })}>{t("Match me with anyone")}</button>}
+          </div>}</div>}
+        {active && !chat.messages.length && <p className="mt-16 text-center text-muted">{t("You're connected. Say hello 👋")}<br /><span className="text-sm">{t("Not sure what to say? Tap 💡 for a conversation starter.")}</span></p>}
         <ul className="space-y-3" aria-live="polite">{chat.messages.map((m) => <Bubble key={m.id} m={m} preferOriginal={!!prefs.learning} onReact={active ? (msg, emoji) => chat.send({ type: "react", messageId: msg.id, emoji }) : undefined} onCorrect={active && prefs.learning ? (msg) => {
           const fixed = prompt(t("Correct this sentence:"), msg.text)?.trim();
           if (fixed && fixed !== msg.text) chat.send({ type: "correction", messageId: msg.id, text: fixed });
@@ -319,6 +358,7 @@ function Room({ chat, prefs, update, me, helpLines }: { chat: ReturnType<typeof 
             {EMOJIS.map((em) => <button type="button" key={em} className="rounded p-1 text-2xl leading-none hover:bg-line" onClick={() => addEmoji(em)} aria-label={em}>{em}</button>)}
           </div>}
         </div>
+        <button type="button" className="btn-ghost !px-2.5 sm:!px-3" disabled={!active} title={t("Mission")} aria-label={t("Mission")} onClick={() => chat.send({ type: "mission" })}>🎯</button>
         <button type="button" className="btn-ghost !px-2.5 sm:!px-3" disabled={!active} title={t("Ask a question")} aria-label={t("Ask a question")} onClick={() => chat.send({ type: "icebreaker" })}>💡</button>
         <textarea ref={ta} className="field resize-none" rows={1} maxLength={1000} value={text} disabled={!active} aria-label={t("Message")}
           placeholder={active ? t("Message…") : ""} onChange={(e) => type(e.target.value)}

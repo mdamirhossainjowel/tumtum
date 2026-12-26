@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { GAMES, TOPIC_QUESTIONS } from "../shared/protocol.ts";
+import { GAMES, KIND_WORDS, MISSIONS, TOPIC_QUESTIONS } from "../shared/protocol.ts";
 import type { ClientEvent, FriendInfo, PlayState, Peer, Prefs, ServerEvent } from "../shared/protocol.ts";
 
 export interface Msg { id: string; text: string; at: number; mine: boolean; pending?: boolean; failed?: string;
@@ -24,6 +24,10 @@ export function useChat(enabled: boolean, onUnauthorized: () => void) {
   const [timeUp, setTimeUp] = useState<number>();
   const [canRate, setCanRate] = useState(false);
   const [rated, setRated] = useState(false);
+  const [kindIn, setKindIn] = useState("");      // a kind word received from a previous partner
+  const [kindSent, setKindSent] = useState(false);
+  const [reveal, setReveal] = useState<"none" | "pending" | "asked" | "declined" | "done">("none");
+  const missionTimer = useRef<ReturnType<typeof setTimeout>>();
   const ws = useRef<WebSocket | null>(null);
   const prefs = useRef<Prefs | null>(null);
   const statusRef = useRef(status);
@@ -68,7 +72,7 @@ export function useChat(enabled: boolean, onUnauthorized: () => void) {
             break;
           case "online": setOnline(e.online); break;
           case "searching": setStatus("searching"); setMessages([]); setPeer(null); setNotice(""); setTyping(false); setPeerAway(false); break;
-          case "matched": setPlay(null); setFriendAsk(""); setEndsAt(e.endsAt); setTimeUp(undefined); setCanRate(false); setRated(false); setInvite(null); setStatus("chatting"); setMessages(e.opener && TOPIC_QUESTIONS[e.opener.topic]?.[e.opener.index] ? [{ id: "opener", at: Date.now(), mine: false, system: "question", text: TOPIC_QUESTIONS[e.opener.topic][e.opener.index] }] : []); setPeer(e.peer); setShared(e.shared); setNotice(""); setTyping(false); setPeerAway(false); break;
+          case "matched": setPlay(null); setFriendAsk(""); setEndsAt(e.endsAt); setTimeUp(undefined); setCanRate(false); setRated(false); setInvite(null); setStatus("chatting"); setKindSent(false); setReveal("none"); clearTimeout(missionTimer.current); if (e.mission !== undefined) missionTimer.current = setTimeout(() => setMessages((all) => [...all, { id: `m${all.length}-${Date.now()}`, at: Date.now(), mine: false, system: "game", text: `🎯 Mission: ${MISSIONS[e.mission!]}` }]), 40000); setMessages(e.opener && TOPIC_QUESTIONS[e.opener.topic]?.[e.opener.index] ? [{ id: "opener", at: Date.now(), mine: false, system: "question", text: TOPIC_QUESTIONS[e.opener.topic][e.opener.index] }] : []); setPeer(e.peer); setShared(e.shared); setNotice(""); setTyping(false); setPeerAway(false); break;
           case "message":
             setTyping(false);
             setMessages((all) => e.mine && all.some((m) => m.id === e.clientId)
@@ -82,6 +86,20 @@ export function useChat(enabled: boolean, onUnauthorized: () => void) {
           case "icebreaker":
             setMessages((all) => [...all, { id: `q${all.length}-${Date.now()}`, at: Date.now(), mine: false, system: "question", text: TOPIC_QUESTIONS[e.topic]?.[e.index] ?? "" }]);
             break;
+          case "mission":
+            setMessages((all) => [...all, { id: `m${all.length}-${Date.now()}`, at: Date.now(), mine: false, system: "game", text: `🎯 Mission: ${MISSIONS[e.index] ?? ""}` }]); break;
+          case "kind": setKindIn(KIND_WORDS[e.index] ?? ""); break;
+          case "kind_sent": setKindSent(true); break;
+          case "reveal_pending": setReveal("pending"); break;
+          case "reveal_asked": setReveal("asked"); break;
+          case "reveal_declined": setReveal("declined"); break;
+          case "revealed": {
+            setReveal("done");
+            const country = e.country ? new Intl.DisplayNames(["en"], { type: "region" }).of(e.country) : "";
+            setMessages((all) => [...all, { id: `r${all.length}-${Date.now()}`, at: Date.now(), mine: false, system: "game",
+              text: `🎭 Revealed. Country: ${country || "not shared"}. Interests: ${e.topics.length ? e.topics.join(", ") : "not shared"}.` }]);
+            break;
+          }
           case "correction": patch((m) => m.id === e.messageId, { correction: e.text }); break;
           case "typing": setTyping(e.active); break;
           case "reaction": patch((m) => m.id === e.messageId, {}); setMessages((all) => all.map((m) => (m.id === e.messageId ? { ...m, reactions: [...(m.reactions ?? []), e.emoji].slice(-6) } : m))); break;
@@ -104,6 +122,7 @@ export function useChat(enabled: boolean, onUnauthorized: () => void) {
           case "peer_connection": setPeerAway(!e.connected); break;
           case "report_received": setNotice("Report sent. You won't be matched with this person again."); break;
           case "ended":
+            clearTimeout(missionTimer.current);
             setStatus(e.reason === "you" && statusRef.current === "searching" ? "idle" : "ended");
             setTyping(false); setPeerAway(false); setPlay(null); setFriendAsk(""); setTimeUp(undefined); setEndsAt(undefined); setCanRate(e.reason !== "reported" && e.reason !== "moderation");
             if (e.reason !== "reported") setNotice({ you: "You ended the chat.", partner: "The stranger left the chat.",
@@ -121,7 +140,7 @@ export function useChat(enabled: boolean, onUnauthorized: () => void) {
   }, [enabled]);
 
   return {
-    connected, status, peer, shared, messages, typing, peerAway, online, notice, friends, invite, play, friendAsk, clearFriendAsk() { setFriendAsk(""); }, endsAt, timeUp, canRate, rated,
+    connected, status, peer, shared, messages, typing, peerAway, online, notice, friends, invite, play, friendAsk, clearFriendAsk() { setFriendAsk(""); }, endsAt, timeUp, canRate, rated, kindIn, kindSent, reveal, clearKind() { setKindIn(""); },
     clearInvite() { setInvite(null); },
     find(p: Prefs) { prefs.current = p; setStatus("searching"); send({ type: "find", prefs: p }); },
     leave() { send({ type: "leave" }); },
