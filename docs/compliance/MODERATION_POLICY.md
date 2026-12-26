@@ -29,9 +29,6 @@ Report or automatic signal → moderator review → suspend and ban if credible 
 ## Appeals
 The suspended person submits text; one open appeal per device; a moderator accepts (lifts the ban) or rejects. Actions are audited.
 
-## Ratings
-Never a substitute for moderation. Low aggregate ratings only slightly lower matching priority.
-
 ## Targets (operational, not promises)
 Review reports within [OPERATOR TO SET] hours; check appeals within [OPERATOR TO SET] days. Staff access is role-based: viewer, moderator, admin.
 

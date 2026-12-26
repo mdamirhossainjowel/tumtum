@@ -240,6 +240,7 @@ export interface FriendInfo { code: string; name: string; online: boolean; since
 export interface Prefs {
   showPlace?: boolean;       // opt in: show "City, Country" to my chat partner (never saved)
   place?: string;            // set by the server only, from the connection; deleted when the chat ends
+  vibe?: number;             // index into VIBES, a one-line self description picked from a fixed list
   nickname?: string;         // optional pseudonym; lives only in memory for this search and chat, never saved
   language: string;          // language I read and write
   partnerLanguage: string;   // "" = any
@@ -254,7 +255,7 @@ export interface Prefs {
   lat?: number;              // coarse position, only sent while searching
   lon?: number;
 }
-export interface Peer { place?: string; nickname: string; avatarSeed: string; language: string; learning: string; mood: string }
+export interface Peer { vibe?: number; place?: string; nickname: string; avatarSeed: string; language: string; learning: string; mood: string }
 
 export type ClientEvent =
   | { type: "find"; prefs: Prefs }     // also used for Skip / Next
@@ -264,12 +265,10 @@ export type ClientEvent =
   | { type: "block" }
   | { type: "icebreaker" }
   | { type: "mission" }                // ask for a new shared mission
-  | { type: "kind"; index: number }    // send one preset kind word to the person you just chatted with
   | { type: "reveal_ask" }             // ask to swap self-declared country and interests
   | { type: "reveal_reply"; accept: boolean }
   | { type: "correction"; messageId: string; text: string }
   | { type: "report"; reason: (typeof REPORT_REASONS)[number]; details: string; consent?: boolean; evidence?: Evidence[] }
-  | { type: "rate"; up: boolean }
   | { type: "react"; messageId: string; emoji: string }
   | { type: "game"; kind: keyof typeof GAMES }
   | { type: "play_start"; kind: PlayKind }
@@ -305,12 +304,9 @@ export type ServerEvent =
   | { type: "friend_invited"; code: string; name: string }
   | { type: "time_up"; until: number }
   | { type: "extended" }
-  | { type: "rated" }
   | { type: "safety_note"; note: "money" }
   | { type: "icebreaker"; index: number; topic: string }
   | { type: "mission"; index: number }
-  | { type: "kind"; index: number }
-  | { type: "kind_sent" }
   | { type: "reveal_pending" }
   | { type: "reveal_asked" }
   | { type: "reveal_declined" }
@@ -341,15 +337,6 @@ export const MISSIONS = [
   "Build a story together: each person adds one sentence, 6 sentences in total.",
 ] as const;
 
-/** The only kind words that can be sent after a chat. Preset on purpose: no free text, so no abuse. */
-export const KIND_WORDS = [
-  "You were fun to talk to 😊",
-  "Thanks for the great chat!",
-  "You made my day 🌟",
-  "Loved your sense of humor 😄",
-  "Good luck with everything! 🍀",
-] as const;
-
 /** TumTum Night: one themed matching window per day. The theme depends on the weekday (0 = Sunday). */
 export const NIGHT_THEMES = [
   { name: "Late Night Talks", emoji: "🌙", questions: ["What keeps you awake at night?", "What is a memory you think about when it's quiet?", "What would you tell your younger self?", "What is something you want to do before the year ends?"] },
@@ -362,3 +349,23 @@ export const NIGHT_THEMES = [
 ] as const;
 export const nightTopic = (name: string) => `🔥 ${name}`;
 for (const th of NIGHT_THEMES) (TOPIC_QUESTIONS as Record<string, readonly string[]>)[nightTopic(th.name)] = th.questions;
+
+/** Fixed one-line "vibes" people can pick. Preset only, so there is nothing to moderate. */
+export const VIBES = ["🦉 Night owl", "☕ Tea or coffee person", "🎧 Music lover", "🎬 Movie fan", "📚 Bookworm", "⚽ Sports fan", "🍜 Foodie", "🎮 Gamer", "✈️ Dreams of travel", "😄 Here for laughs", "🧘 Calm listener", "💡 Curious mind"] as const;
+
+/** One question per day, the same for everyone (chosen by the UTC date, no server needed). */
+export const DAILY_TOPIC = "📅 Today's question";
+export const DAILY_QUESTIONS = [
+  "Which song is stuck in your head today?", "What small thing made you smile this week?", "If you could have dinner with anyone, who?",
+  "What is the best advice you ever got?", "Which place would you like to visit this year?", "What is your comfort food?",
+  "What did you want to be as a kid?", "Which film can you watch again and again?", "What is a skill you wish you had?",
+  "What is your favourite time of the day, and why?", "What is something you are proud of this year?", "Which book or story changed you?",
+  "What would your perfect Friday look like?", "What is a habit you want to start?", "Who made you laugh the most?",
+  "If you could live anywhere for a year, where?", "What is the nicest thing a stranger did for you?", "Tea, coffee or something else?",
+  "What is a tradition from your home that you love?", "What is the most useless talent you have?", "Which season do you like most?",
+  "What is a dream you have not told many people?", "What was the best meal you ever had?", "What do you do when you cannot sleep?",
+  "Which app could you not live without?", "What is a language you would love to speak?", "What is your favourite memory from school?",
+  "What is a small luxury you enjoy?", "If you had a free day, what would you do?", "What would you tell yourself one year ago?",
+] as const;
+export const dailyIndex = (now = Date.now()) => Math.floor(now / 86400000) % DAILY_QUESTIONS.length;
+(TOPIC_QUESTIONS as Record<string, readonly string[]>)[DAILY_TOPIC] = DAILY_QUESTIONS;

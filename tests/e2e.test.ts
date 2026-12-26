@@ -323,14 +323,6 @@ test("friends: mutual add, secret code, invite, block removes", async () => {
   await close(a, b, c);
 });
 
-test("ratings count once", async () => {
-  const [a, b] = await pair("Ra1", "Ra2");
-  a.send({ type: "leave" }); await b.next("ended");
-  a.send({ type: "rate", up: false }); await a.next("rated");
-  a.send({ type: "rate", up: false }); await a.next("error");
-  await close(a, b);
-});
-
 test("speed chat: continue only if both agree, else it ends", async () => {
   const [a, b] = await pair("Ti1", "Ti2", { timed: true });
   await a.next("time_up"); await b.next("time_up");
@@ -540,23 +532,6 @@ test("mission cards: matched has a mission, the button sends the same one to bot
   await close(a, b);
 });
 
-test("kindness card: one preset word, delivered once, never after a block", async () => {
-  for (const k of (await redis.cmd<string[]>("KEYS", "*session:*")) ?? []) await redis.cmd("DEL", k);
-  const a = await user(""), b = await user("");
-  find(a); find(b); await a.next("matched"); await b.next("matched");
-  a.send({ type: "leave" }); await a.next("ended"); await b.next("ended");
-  a.send({ type: "kind", index: 99 }); assert.equal((await a.next("error")).code, "invalid");
-  a.send({ type: "kind", index: 2 });
-  assert.equal((await b.next("kind")).index, 2); await a.next("kind_sent");
-  a.send({ type: "kind", index: 1 }); await sleep(300); // second one is ignored
-  const c = await user(""), d = await user("");
-  find(c); find(d); await c.next("matched"); await d.next("matched");
-  c.send({ type: "leave" }); await c.next("ended"); await d.next("ended");
-  d.send({ type: "block" }); await d.next("ended");
-  c.send({ type: "kind", index: 0 }); assert.equal((await c.next("error")).code, "expired");
-  await close(a, b, c, d);
-});
-
 test("mystery reveal needs both people to agree and shares only chosen country and interests", async () => {
   for (const k of (await redis.cmd<string[]>("KEYS", "*session:*")) ?? []) await redis.cmd("DEL", k);
   const a = await user(""), b = await user("");
@@ -569,5 +544,17 @@ test("mystery reveal needs both people to agree and shares only chosen country a
   const ra = await a.next("revealed"), rb = await b.next("revealed");
   assert.equal(ra.country, "JP"); assert.deepEqual(ra.topics, []);
   assert.equal(rb.country, "BD"); assert.deepEqual(rb.topics, ["Travel"]);
+  await close(a, b);
+});
+
+test("vibe is shown to the partner (preset only) and today's question is the same for everyone", async () => {
+  const { DAILY_TOPIC, VIBES, dailyIndex } = await import("../shared/protocol.ts");
+  for (const k of (await redis.cmd<string[]>("KEYS", "*session:*")) ?? []) await redis.cmd("DEL", k);
+  const a = await user(""), b = await user("");
+  find(a, { vibe: 2, topics: [DAILY_TOPIC], similarOnly: true }); find(b, { vibe: 999, topics: [DAILY_TOPIC], similarOnly: true });
+  const ma = await a.next("matched"), mb = await b.next("matched");
+  assert.equal(mb.peer.vibe, 2, VIBES[2]);
+  assert.equal(ma.peer.vibe, undefined, "an invalid vibe is dropped");
+  assert.deepEqual([ma.opener.topic, ma.opener.index], [DAILY_TOPIC, dailyIndex()]);
   await close(a, b);
 });

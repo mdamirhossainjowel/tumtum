@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 /** Fetch + parse JSON without ever showing raw parser/network errors to people. */
 export async function safeFetch(url: string, init?: RequestInit): Promise<{ ok: boolean; status: number; data: any }> {
@@ -38,6 +38,16 @@ export function Avatar({ seed, size = 40 }: { seed: string; size?: number }) {
   );
 }
 
+/** Light / dark switch. Remembered on this device only; without a choice the phone's setting is used. */
+function ThemeToggle() {
+  const t = useT();
+  const read = () => { try { return localStorage.getItem("sc_theme"); } catch { return null; } };
+  const dark = () => document.documentElement.dataset.theme === "dark" || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
+  const [isDark, setIsDark] = useState(() => typeof document !== "undefined" && (read() ? read() === "dark" : dark()));
+  return <button type="button" className="btn-ghost !px-2.5 !py-1.5" aria-label={t(isDark ? "Switch to light theme" : "Switch to dark theme")} title={t(isDark ? "Light theme" : "Dark theme")}
+    onClick={() => { const next = isDark ? "light" : "dark"; document.documentElement.dataset.theme = next; try { localStorage.setItem("sc_theme", next); } catch { /* ignore */ } setIsDark(!isDark); }}>{isDark ? "☀️" : "🌙"}</button>;
+}
+
 export function Layout({ children, online, compact }: { children: ReactNode; online?: number; compact?: boolean }) {
   const t = useT();
   return (
@@ -53,8 +63,9 @@ export function Layout({ children, online, compact }: { children: ReactNode; onl
           </nav>
           <div className="ml-auto flex min-w-0 items-center gap-2 text-sm text-muted sm:gap-3">
             {online !== undefined && (
-              <span className="flex items-center gap-1.5 whitespace-nowrap" role="status"><span className="h-2 w-2 rounded-full bg-emerald-500" />{online}<span className="hidden sm:inline"> {t("online")}</span></span>
+              <span className="flex items-center gap-1.5 whitespace-nowrap" role="status"><span className="h-2 w-2 rounded-full bg-emerald-500" />{online}<span> {t("online")}</span></span>
             )}
+            <ThemeToggle />
             <InstallButton />
           </div>
         </div>

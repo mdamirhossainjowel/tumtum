@@ -25,7 +25,7 @@ Preferences and location 2 h max; active room 24 h max (deleted on end); recent 
 Not stored. Only user-selected report evidence is kept (30 days).
 
 ## Deletion
-- **Self-service:** Delete all my data removes session, preferences, friends list, rating counters and cookies.
+- **Self-service:** Delete all my data removes session, preferences, friends list and cookies.
 - **Requests:** via the contact form or [PRIVACY EMAIL — NOT SET]; moderators handle them and record the outcome in the audit log.
 - **Not deleted on request:** reports, moderation events and others' hashed block entries, until expiry, because they protect users. **[LAWYER REVIEW]**
 

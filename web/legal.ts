@@ -13,11 +13,10 @@ export const LEGAL: Record<string, { title: string; sections: [string, string[]]
         "Device identifier: a random value is saved in a cookie on your device (30 days). We store only its hash. It lets us keep blocks, bans, your friends list and quality signals working after a session ends.",
         "IP address: we use your IP address in memory to limit abuse, such as too many new sessions. We store it only as a keyed hash, not as the address itself. The hash is kept with your session (24 hours) and, if you are reported, with the report for 14 days. Your hosting provider or proxy may keep ordinary access logs that contain IP addresses; see the operator's retention notes [OPERATOR TO COMPLETE: log retention].",
         "Matching preferences: topics, country, mood and speed-chat choices, and the optional pseudonym you type, are used to find a partner and to show your name. They are held in Redis for at most 2 hours; the pseudonym is never saved on your device and disappears when you refresh.",
-        "Message filter: abusive words, links, email addresses and phone numbers in a message are automatically replaced with *** before delivery, for both people. No copy of the original is kept. Mission cards, kind words and mystery reveal: these are passed live between you and your chat partner and are not stored. A kind word is one of five preset phrases; for 10 minutes after a chat we keep only a temporary link to who you just chatted with, so the word can be delivered, and it is deleted after that. Mystery reveal shares only the country and interests you chose yourself, and only if both of you agree.",
+        "Vibe and today's question: your vibe is one preset line you pick, shown to your chat partner for that chat only; today's question is the same for everyone. Streaks, badges and the light/dark choice are kept only in your own browser and are never sent to us. Message filter: abusive words, links, email addresses and phone numbers in a message are automatically replaced with *** before delivery, for both people. No copy of the original is kept. Mission cards and mystery reveal: these are passed live between you and your chat partner and are not stored. Mystery reveal shares only the country and interests you chose yourself, and only if both of you agree.",
         "City and country (optional): only if you tick Show my city and country to my chat partner. We guess it from your internet connection (IP address) when you connect, and show only \"City, Country\" to the person you are chatting with. Nothing else about your location is shown. It is kept only with your temporary matching choices and is deleted when the chat ends (at the latest after two hours); it is never written to the database.",
         "Approximate location (optional): only if you turn on Find people near me and allow your browser to share your location. The server rounds it to about 2 km and uses it only to match you. The search area widens over time: 5 km, 25 km, 100 km, same country (if both people chose a country), then anywhere. Other users never see your location or any distance. The rounded location is removed as soon as you are matched, you cancel the search, or you close the page. You can switch it off at any time and revoke permission in your browser settings.",
         "Friends (optional): if both people in a chat choose Add friend, we create a random code and store, for 30 days after last use, the friend's name at that time (a default name unless they typed a pseudonym), the date added and the hash of their device identifier. Either person can remove the friendship at any time, which removes it for both. No real identity is shared.",
-        "Chat ratings (optional): after a chat you may give a thumbs up or down. We keep simple counters against your device hash for 30 days. They are never shown to anyone. Their only effect is that a person with at least 5 ratings in the last 30 days that are mostly negative is placed slightly lower in matching priority. They are never excluded for this reason, and ratings do not replace moderation.",
         "Safety records: reports, blocks, appeals and moderation events (the type of rule triggered, never message text). See Retention below.",
         "Privacy requests: if you send a request through the contact page, we process what you write and the reply email address you choose to give.",
       ]],
@@ -29,7 +28,7 @@ export const LEGAL: Record<string, { title: string; sections: [string, string[]]
       ]],
       ["Where data is stored", [
         "PostgreSQL database (intended host: Neon): sessions, rooms, blocks, reports, report evidence, moderation events, appeals, privacy requests, administrator accounts and audit logs.",
-        "Redis (managed service): short-lived data such as matching queues and preferences, active room state, presence, rate-limit counters, friends lists, rating counters, block lists and ban keys. Everything in Redis has an expiry.",
+        "Redis (managed service): short-lived data such as matching queues and preferences, active room state, presence, rate-limit counters, friends lists, block lists and ban keys. Everything in Redis has an expiry.",
         "Data may be processed in countries other than yours depending on where the operator's providers run [OPERATOR TO COMPLETE: hosting regions and transfer safeguards; lawyer review].",
       ]],
       ["Retention", [
@@ -39,7 +38,7 @@ export const LEGAL: Record<string, { title: string; sections: [string, string[]]
         "Report evidence: 30 days.",
         "Moderation events: 30 days. Appeals: 90 days. Administrator audit log: 365 days.",
         "Privacy requests: deleted 30 days after the request is closed.",
-        "Redis data: expires automatically, from seconds (rate limits) to 30 days (blocks, friends, rating counters, device-hash entries).",
+        "Redis data: expires automatically, from seconds (rate limits) to 30 days (blocks, friends, device-hash entries).",
         "The operator may change retention periods in the administration settings; the current values are shown here at build time. [LAWYER REVIEW: confirm periods against the operator's legal duties.]",
       ]],
       ["Cookies and analytics", [
@@ -52,7 +51,7 @@ export const LEGAL: Record<string, { title: string; sections: [string, string[]]
       ]],
       ["Your rights", [
         "Depending on where you live, you may have rights to know what we hold about you, to have it deleted or corrected, to object to or restrict processing, and to complain to a data protection authority. Because we hold very little that identifies you, we may not be able to find your data unless you are using the same device and browser.",
-        "Delete all my data: the button on the chat page deletes your session, preferences, friends list, rating counters and your own block list, and clears your cookies (unless your device is currently suspended, in which case the device cookie stays so the suspension keeps working). Reports about you, moderation events and other people's hashed block-list entries about you remain until their retention periods end, because they protect other users.",
+        "Delete all my data: the button on the chat page deletes your session, preferences, friends list and your own block list, and clears your cookies (unless your device is currently suspended, in which case the device cookie stays so the suspension keeps working). Reports about you, moderation events and other people's hashed block-list entries about you remain until their retention periods end, because they protect other users.",
         "To make any other request, use the form on the Contact page or write to {{PRIVACY_EMAIL}}. We aim to reply within the time that applicable law requires [OPERATOR TO SET; 30 days is a common benchmark; LAWYER REVIEW].",
       ]],
       ["Legal bases and your region", [

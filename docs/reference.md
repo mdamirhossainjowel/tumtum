@@ -13,7 +13,7 @@
 PostgreSQL (`migrations/001_init.sql`): sessions, rooms, participants, blocks, reports, moderation_events,
 appeals, admin_users, audit_log, system_settings (limits, retention, blocked terms, topics).
 Redis: queue, preferences, active rooms, blocks, recent partners, presence, rate limits,
-friends / rating counters / invitations / timers (see docs/compliance/DATA_RETENTION_POLICY.md), admin sessions. There is no server-side message buffer; report evidence exists only when the reporter selects messages and consents.
+friends / invitations / timers (see docs/compliance/DATA_RETENTION_POLICY.md), admin sessions. There is no server-side message buffer; report evidence exists only when the reporter selects messages and consents.
 Messages have no database table.
 
 ## HTTP API
@@ -79,11 +79,18 @@ Waiting users are retried every second. The oldest 500 queue entries are conside
 
 - Optional "Show my city and country to my chat partner" (`prefs.showPlace`): the server builds "City, Country" from the connection headers (`x-vercel-ip-city`/`x-vercel-ip-country`, or Cloudflare `cf-ipcity`/`cf-ipcountry`), keeps it only in the temporary match prefs (`mm:p:<id>`, max 2 h) and deletes it when the chat ends. Never written to the database. Without those headers (e.g. local dev) nothing is shown.
 
-## TumTum Night, missions, kind words, mystery reveal
+## TumTum Night, missions, mystery reveal
 - **TumTum Night** (`server/night.ts`, exposed as `night` in `/api/config`): daily themed window, theme by weekday (`NIGHT_THEMES` in `shared/protocol.ts`). Env: `NIGHT_TZ_OFFSET_MIN` (default 360 = Bangladesh), `NIGHT_START` (hour, default 21), `NIGHT_HOURS` (default 2), `NIGHT_ENABLED=0` to switch off. The theme is a special topic string; joiners are matched with `similarOnly`. Nothing stored.
 - **Missions**: `matched.mission` (same index for both) is shown as a card after 40 s; the 🎯 button sends `{type:"mission"}` (5/min) and both get the same new mission.
-- **Kind words**: `endRoom` sets `last:<id>` = partner id (10 min TTL, not for blocked/reported/moderation chats; deleted on block/report). `{type:"kind", index}` (index into 5 preset `KIND_WORDS`) is delivered once (`kind:<id>` NX). No free text.
 - **Mystery reveal**: `reveal_ask` / `reveal_reply` with Redis key `rv:<room>` (1 h, deleted when the chat ends). On mutual consent each side gets the other's self-declared `country` and topics from the match prefs. The "≥ 10 messages" gate is client-side only (the server stores no messages).
 
 ## Message masking
 `inspect()` still rejects spam and bad nicknames, but abusive words, links, emails and phone numbers (also Bengali digits, stretched or separated letters) are no longer blocked in chat: `maskText()` (server/safety.ts) replaces them with `*` and the masked text is sent to BOTH people. Counts still go to `moderation_events`. The original text is never stored.
+
+## Vibe, daily question, streaks, theme
+- `Prefs.vibe` (index into `VIBES`, validated in `cleanPrefs`) is copied to `Peer.vibe` at match time. Preset only.
+- `DAILY_TOPIC` is allowed in `cleanPrefs`; its opener index is `dailyIndex()` (UTC day), so everybody sees the same question. The lobby button joins it with `similarOnly`.
+- Streak/badges: `web/stats.ts`, localStorage only. Theme: `data-theme` on `<html>` + `sc_theme` in localStorage; CSS variables in `web/styles.css`.
+
+## Removed
+Chat ratings (thumbs up/down + `rep:` reputation counters) and kind words were removed: they stored data or added little. Reports and blocks remain the safety tools.

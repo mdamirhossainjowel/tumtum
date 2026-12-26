@@ -13,7 +13,7 @@ import { allow, inspect, maskText, ipHash, isRepeat, loadSettings, type Settings
 import { adminRoutes } from "./admin.ts";
 import { HttpError, readJson, send, cookies, sha256 } from "./http.ts";
 import type { Evidence } from "../shared/protocol.ts";
-import { LANGUAGES, REPORT_REASONS, ICEBREAKERS, TOPIC_QUESTIONS, MOODS, REACTIONS, GAMES, POLICY_VERSION, DEFAULT_NAME, MISSIONS, KIND_WORDS, PLAY_KINDS, type PlayState, type ClientEvent, type Prefs, type ServerEvent } from "../shared/protocol.ts";
+import { LANGUAGES, REPORT_REASONS, ICEBREAKERS, TOPIC_QUESTIONS, MOODS, REACTIONS, GAMES, POLICY_VERSION, DAILY_TOPIC, DEFAULT_NAME, MISSIONS, VIBES, dailyIndex, PLAY_KINDS, type PlayState, type ClientEvent, type Prefs, type ServerEvent } from "../shared/protocol.ts";
 
 export interface Ctx { db: Db; redis: Redis; matcher: Matcher; settings: () => Settings; reload: () => Promise<void>;
   suspend: (sessionId: string) => Promise<void> }
@@ -104,9 +104,6 @@ export async function createApp() {
     await redis.cmd("DEL", `timer:${room.room}`, `ext:${room.room}`, `fr:${room.room}`, `fr:ask:${room.room}`, `play:${room.room}`);
     await redis.cmd("DEL", `rv:${room.room}`);
     const why = mine?.reason ?? theirs;
-    // lets the two people send one preset kind word each, for 10 minutes; only the partner's id, no content
-    if (why !== "blocked" && why !== "reported" && why !== "moderation")
-      for (const [x, y] of [[id, room.partner], [room.partner, id]]) await redis.cmd("SET", `last:${x}`, y, "EX", 600);
     await db.query("UPDATE rooms SET ended_at = now(), end_reason = $2 WHERE id = $1", [room.room, why]);
     if (mine) await publish(id, mine);
     await publish(room.partner, { type: "ended", reason: theirs });
@@ -146,7 +143,7 @@ export async function createApp() {
   async function peerOf(id: string) {
     const [p] = await db.query<Session>("SELECT nickname, avatar_seed FROM sessions WHERE id = $1", [id]);
     const prefs = await matcher.prefs(id);
-    return p && { nickname: prefs?.nickname || DEFAULT_NAME, avatarSeed: p.avatar_seed, language: prefs?.language ?? "en", learning: prefs?.learning ?? "", mood: prefs?.mood ?? "", ...(prefs?.place ? { place: prefs.place } : {}) };
+    return p && { nickname: prefs?.nickname || DEFAULT_NAME, avatarSeed: p.avatar_seed, language: prefs?.language ?? "en", learning: prefs?.learning ?? "", mood: prefs?.mood ?? "", ...(Number.isInteger(prefs?.vibe) && VIBES[prefs!.vibe!] ? { vibe: prefs!.vibe } : {}), ...(prefs?.place ? { place: prefs.place } : {}) };
   }
 
   /** The coarse position is only needed while searching: remove it once it has done its job. */
@@ -160,7 +157,7 @@ export async function createApp() {
   function pickQuestion(topics: string[]) {
     const usable = topics.filter((t) => Object.hasOwn(TOPIC_QUESTIONS, t));
     const topic = usable.length ? usable[crypto.randomInt(usable.length)] : "General Chat";
-    return { topic, index: crypto.randomInt(TOPIC_QUESTIONS[topic].length) };
+    return { topic, index: topic === DAILY_TOPIC ? dailyIndex() : crypto.randomInt(TOPIC_QUESTIONS[topic].length) };
   }
 
   async function announce(roomId: string, a: string, b: string, shared: string[]) {
@@ -219,7 +216,8 @@ export async function createApp() {
       nickname: name && !inspect(name, settings) ? name : "",
       language: lang(p?.language) || "en", partnerLanguage: lang(p?.partnerLanguage),
       country: country(p?.country), partnerCountry: country(p?.partnerCountry),
-      topics: Array.isArray(p?.topics) ? [...new Set<string>(p.topics)].filter((t) => settings.topics.includes(t) || (night?.active && t === night.topic)).slice(0, 12) : [],
+      topics: Array.isArray(p?.topics) ? [...new Set<string>(p.topics)].filter((t) => settings.topics.includes(t) || t === DAILY_TOPIC || (night?.active && t === night.topic)).slice(0, 12) : [],
+      vibe: Number.isInteger(p?.vibe) && p.vibe >= 0 && p.vibe < VIBES.length ? p.vibe : undefined,
       similarOnly: p?.similarOnly === true, showPlace: p?.showPlace === true,
       mood: (MOODS as readonly string[]).includes(p?.mood) ? p.mood : "", timed: p?.timed === true,
       learning: lang(p?.learning) === lang(p?.language) ? "" : lang(p?.learning),
@@ -251,17 +249,8 @@ export async function createApp() {
   /** Removes everything keyed to a device except reports and moderation records, which have their own retention. */
   async function wipeDevice(device: string) {
     for (const f of await friendsRaw(device)) await redis.cmd("HDEL", `friends:${f.device}`, f.code);
-    await redis.cmd("DEL", `friends:${device}`, `rep:${device}`, `dev:${device}`, `mm:block:${device}`);
+    await redis.cmd("DEL", `friends:${device}`, `dev:${device}`, `mm:block:${device}`);
   }
-  /** Only a mostly-negative record over at least 5 ratings (30 days) lowers priority slightly; it never excludes anyone. */
-  async function lowQuality(device: string) {
-    const flat = (await redis.cmd<string[] | null>("HGETALL", `rep:${device}`)) ?? [];
-    const c: Record<string, number> = {};
-    for (let i = 0; i < flat.length; i += 2) c[flat[i]] = Number(flat[i + 1]);
-    const total = (c.up ?? 0) + (c.down ?? 0);
-    return total >= 5 && (c.down ?? 0) / total >= 0.6;
-  }
-
   async function blockPartner(me: Session, partnerId: string) {
     const [p] = await db.query<Session>("SELECT device_hash FROM sessions WHERE id = $1", [partnerId]);
     if (!p) return;
@@ -289,7 +278,7 @@ export async function createApp() {
       await endRoom(id, null);
       await touch(id);
       await publish(id, { type: "searching" }); // before joining, so it can't arrive after "matched"
-      await matcher.join(id, { ...prefs, device: me.device_hash, lowq: await lowQuality(me.device_hash) });
+      await matcher.join(id, { ...prefs, device: me.device_hash });
       return match(id);
     }
     if (e.type === "leave") {
@@ -332,29 +321,6 @@ export async function createApp() {
       if (!(await matcher.pair(inv.from, id, roomId))) return void (await publish(id, { type: "friend_unavailable" }));
       return announce(roomId, inv.from, id, []);
     }
-    if (e.type === "rate") {
-      const last = await matcher.lastRoom(id);
-      if (!last) return void error("no_room", "That conversation has ended.");
-      if (!(await redis.cmd("SET", `rated:${last.room}:${id}`, 1, "NX", "EX", 3600))) return void error("invalid", "You already rated this chat.");
-      const [p] = await db.query<{ device_hash: string }>("SELECT device_hash FROM sessions WHERE id = $1", [last.partner]);
-      // one rating per partner per day, so ratings can't be used to push someone up or down repeatedly
-      if (p && p.device_hash !== me.device_hash && (await redis.cmd("SET", `ratepair:${me.device_hash}:${p.device_hash}`, 1, "NX", "EX", 86400))) {
-        await redis.cmd("HINCRBY", `rep:${p.device_hash}`, e.up === true ? "up" : "down", 1);
-        await redis.cmd("EXPIRE", `rep:${p.device_hash}`, 30 * 86400);
-      }
-      return void (await publish(id, { type: "rated" }));
-    }
-
-    if (e.type === "kind") {
-      const word = Number.isInteger(e.index) ? KIND_WORDS[e.index] : undefined;
-      if (!word) return void error("invalid", "Choose one of the kind words.");
-      const to = await redis.cmd<string | null>("GET", `last:${id}`);
-      if (!to) return void error("expired", "That chat ended too long ago to send a kind word.");
-      if (!(await redis.cmd("SET", `kind:${id}`, 1, "NX", "EX", 600))) return; // one per ended chat
-      await publish(to, { type: "kind", index: e.index });
-      return void (await publish(id, { type: "kind_sent" }));
-    }
-
     const current = await matcher.room(id);
     const room = current ?? (e.type === "block" || e.type === "report" ? await matcher.lastRoom(id) : null);
     if (!room) return void error("no_room", "That conversation has ended.");
@@ -544,7 +510,6 @@ export async function createApp() {
       await redis.cmd("DEL", key);
       return void (await publish(st, { type: "reveal_declined" }));
     }
-    if (e.type === "block" || e.type === "report") await redis.cmd("DEL", `last:${id}`, `last:${room.partner}`);
     if (e.type === "block") {
       await blockPartner(me, room.partner);
       await db.query("INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1,$2) ON CONFLICT DO NOTHING", [id, room.partner]);
@@ -635,7 +600,7 @@ export async function createApp() {
           await redis.cmd("DEL", `mm:p:${existing.id}`, `mm:recent:${existing.id}`);
           await redis.cmd("ZREM", "online", existing.id);
         }
-        // "Delete my data": also clears friends, ratings, blocks and the device cookie (unless the device is suspended)
+        // "Delete my data": also clears friends, blocks and the device cookie (unless the device is suspended)
         let clearDevice = false;
         if (url.searchParams.get("all") === "1" && deviceHash) {
           await wipeDevice(deviceHash);
